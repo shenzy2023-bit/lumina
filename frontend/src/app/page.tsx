@@ -1,0 +1,45 @@
+'use client'
+import Sidebar from '@/components/chat/Sidebar/Sidebar'
+import { ChatArea } from '@/components/chat/ChatArea'
+import { Suspense, useEffect } from 'react'
+import { useAuth } from '@/hooks/useAuth'
+import { useRouter } from 'next/navigation'
+
+export default function Home() {
+  const { user, loading } = useAuth()
+  const router = useRouter()
+
+  useEffect(() => {
+    if (!loading && !user) {
+      router.push('/login')
+    }
+  }, [user, loading, router])
+
+  if (loading) {
+    return (
+      <div className="flex flex-col h-screen items-center justify-center bg-gray-950 text-white">
+        <p className="mb-4 text-xl font-semibold">Yükleniyor...</p>
+        <p className="text-sm text-gray-500 mb-6">Sunucuya bağlanılıyor, lütfen bekleyin.</p>
+        <button 
+          onClick={() => router.push('/login')} 
+          className="px-4 py-2 bg-blue-600 hover:bg-blue-700 rounded transition-colors text-sm"
+        >
+          Eğer takılı kaldıysa buraya tıklayarak giriş yapabilirsiniz
+        </button>
+      </div>
+    );
+  }
+
+  if (!user) {
+    return null;
+  }
+
+  return (
+    <Suspense fallback={<div>Loading...</div>}>
+      <div className="flex h-screen w-full overflow-hidden bg-background/80">
+        <Sidebar />
+        <ChatArea />
+      </div>
+    </Suspense>
+  )
+}

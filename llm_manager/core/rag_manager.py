@@ -1,0 +1,247 @@
+"""
+RAG (Retrieval-Augmented Generation) Pipeline
+=============================================
+Supports PDF, TXT, MD, code files.
+Uses local sentence-transformers for embeddings + in-process Qdrant.
+"""
+import os
+import io
+import uuid
+import logging
+import hashlib
+import json
+from typing import List, Dict, Any, Optional
+
+logger = logging.getLogger(__name__)
+
+
+class RAGManager:
+    """Local RAG pipeline: ingest documents → chunk → embed → store → retrieve."""
+
+    _instance = None
+
+    @classmethod
+    def get_instance(cls):
+        if cls._instance is None:
+            cls._instance = cls()
+        return cls._instance
+
+    def __init__(
+        self,
+        storage_path: str = "rag_vectorstore",
+        collection_name: str = "lumina_rag",
+        chunk_size: int = 500,
+        chunk_overlap: int = 50,
+        top_k: int = 5,
+    ):
+        self.storage_path = storage_path
+        self.collection_name = collection_name
+        self.chunk_size = chunk_size
+        self.chunk_overlap = chunk_overlap
+        self.top_k = top_k
+
+        self._model = None   # Lazy-loaded embedder
+        self._client = None  # Lazy-loaded Qdrant
+        self._doc_meta: Dict[str, Dict] = {}  # doc_id → {name, hash, chunk_count}
+        self._metadata_path = os.path.join(storage_path, "documents.json")
+
+        os.makedirs(storage_path, exist_ok=True)
+        self._load_metadata()
+        logger.info("RAGManager başlatıldı.")
+
+    def _load_metadata(self) -> None:
+        try:
+            with open(self._metadata_path, "r", encoding="utf-8") as metadata_file:
+                data = json.load(metadata_file)
+            if isinstance(data, dict):
+                self._doc_meta = data
+        except FileNotFoundError:
+            return
+        except (OSError, json.JSONDecodeError) as exc:
+            logger.warning("RAG metadata okunamadı: %s", exc)
+
+    def _save_metadata(self) -> None:
+        temp_path = f"{self._metadata_path}.tmp"
+        with open(temp_path, "w", encoding="utf-8") as metadata_file:
+            json.dump(self._doc_meta, metadata_file, ensure_ascii=False, indent=2)
+        os.replace(temp_path, self._metadata_path)
+
+    # ── Lazy initialization ────────────────────────────────────────────────
+
+    def _get_embedder(self):
+        if self._model is None:
+            try:
+                from sentence_transformers import SentenceTransformer
+                self._model = SentenceTransformer("all-MiniLM-L6-v2")
+                logger.info("RAG: Embedder (all-MiniLM-L6-v2) yüklendi.")
+            except ImportError:
+                raise RuntimeError("sentence-transformers paketi yüklü değil. 'pip install sentence-transformers' çalıştırın.")
+        return self._model
+
+    def _get_client(self):
+        if self._client is None:
+            try:
+                from qdrant_client import QdrantClient
+                from qdrant_client.models import Distance, VectorParams
+
+                self._client = QdrantClient(path=self.storage_path)
+
+                # Create collection if not exists
+                existing = [c.name for c in self._client.get_collections().collections]
+                if self.collection_name not in existing:
+                    self._client.create_collection(
+                        collection_name=self.collection_name,
+                        vectors_config=VectorParams(size=384, distance=Distance.COSINE),
+                    )
+                    logger.info(f"RAG: '{self.collection_name}' koleksiyonu oluşturuldu.")
+                else:
+                    logger.info(f"RAG: '{self.collection_name}' koleksiyonu mevcut.")
+            except ImportError:
+                raise RuntimeError("qdrant-client paketi yüklü değil.")
+        return self._client
+
+    # ── Text extraction ───────────────────────────────────────────────────
+
+    def _extract_text(self, content: bytes, filename: str) -> str:
+        ext = os.path.splitext(filename)[1].lower()
+        if ext == ".pdf":
+            try:
+                from PyPDF2 import PdfReader
+                reader = PdfReader(io.BytesIO(content))
+                return "\n".join(p.extract_text() or "" for p in reader.pages)
+            except Exception as e:
+                logger.error(f"RAG PDF okuma hatası: {e}")
+                return ""
+        else:
+            # Assume UTF-8 text
+            try:
+                return content.decode("utf-8", errors="replace")
+            except Exception:
+                return ""
+
+    # ── Chunking ──────────────────────────────────────────────────────────
+
+    def _chunk(self, text: str) -> List[str]:
+        """Simple sliding-window word chunker."""
+        words = text.split()
+        chunks = []
+        step = max(1, self.chunk_size - self.chunk_overlap)
+        for i in range(0, len(words), step):
+            chunk = " ".join(words[i : i + self.chunk_size])
+            if chunk.strip():
+                chunks.append(chunk)
+        return chunks
+
+    # ── Public API ────────────────────────────────────────────────────────
+
+    def ingest(self, content: bytes, filename: str, user_id: str = "default") -> Dict[str, Any]:
+        """Ingest a document: extract → chunk → embed → store."""
+        from qdrant_client.models import PointStruct
+
+        text = self._extract_text(content, filename)
+        if not text.strip():
+            return {"status": "error", "message": "Dosyadan metin çıkarılamadı."}
+
+        file_hash = hashlib.md5(content).hexdigest()
+        doc_id = str(uuid.uuid4())
+
+        chunks = self._chunk(text)
+        if not chunks:
+            return {"status": "error", "message": "Metin chunk'lanamadı."}
+
+        embedder = self._get_embedder()
+        vectors = embedder.encode(chunks, show_progress_bar=False).tolist()
+
+        client = self._get_client()
+        points = [
+            PointStruct(
+                id=str(uuid.uuid4()),
+                vector=vec,
+                payload={
+                    "text": chunk,
+                    "doc_id": doc_id,
+                    "filename": filename,
+                    "user_id": user_id,
+                    "chunk_idx": i,
+                },
+            )
+            for i, (chunk, vec) in enumerate(zip(chunks, vectors))
+        ]
+        client.upsert(collection_name=self.collection_name, points=points)
+
+        self._doc_meta[doc_id] = {
+            "doc_id": doc_id,
+            "filename": filename,
+            "hash": file_hash,
+            "chunk_count": len(chunks),
+            "user_id": user_id,
+            "char_count": len(text),
+        }
+        self._save_metadata()
+
+        logger.info(f"RAG: '{filename}' ingested → {len(chunks)} chunk, doc_id={doc_id}")
+        return {
+            "status": "ok",
+            "doc_id": doc_id,
+            "filename": filename,
+            "chunks": len(chunks),
+        }
+
+    def query(self, question: str, user_id: str = "default") -> str:
+        """Retrieve top-k relevant chunks and return formatted context string."""
+        from qdrant_client.models import Filter, FieldCondition, MatchValue
+
+        embedder = self._get_embedder()
+        vec = embedder.encode([question], show_progress_bar=False)[0].tolist()
+        client = self._get_client()
+
+        search_filter = Filter(
+            must=[FieldCondition(key="user_id", match=MatchValue(value=user_id))]
+        )
+        results = client.search(
+            collection_name=self.collection_name,
+            query_vector=vec,
+            limit=self.top_k,
+            query_filter=search_filter,
+        )
+
+        if not results:
+            return ""
+
+        context_parts = []
+        for hit in results:
+            filename = hit.payload.get("filename", "bilinmeyen")
+            text = hit.payload.get("text", "")
+            score = round(hit.score, 3)
+            context_parts.append(f"[{filename} | skor={score}]\n{text}")
+
+        context = "\n\n---\n\n".join(context_parts)
+        return f"[RAG BAĞLAMI — Bilgi Tabanından Alınan İlgili Parçalar]\n{context}\n[RAG SONU]"
+
+    def list_documents(self, user_id: str = "default") -> List[Dict]:
+        return [
+            meta for meta in self._doc_meta.values()
+            if meta.get("user_id") == user_id
+        ]
+
+    def delete_document(self, doc_id: str, user_id: str = "default") -> bool:
+        if doc_id not in self._doc_meta:
+            return False
+        if self._doc_meta[doc_id].get("user_id") != user_id:
+            return False
+        try:
+            from qdrant_client.models import Filter, FieldCondition, MatchValue
+            client = self._get_client()
+            client.delete(
+                collection_name=self.collection_name,
+                points_selector=Filter(
+                    must=[FieldCondition(key="doc_id", match=MatchValue(value=doc_id))]
+                ),
+            )
+            del self._doc_meta[doc_id]
+            self._save_metadata()
+            logger.info(f"RAG: doc_id={doc_id} silindi.")
+            return True
+        except Exception as e:
+            logger.error(f"RAG silme hatası: {e}")
+            return False

@@ -1,0 +1,271 @@
+'use client'
+import { useCallback, useRef } from 'react'
+import useChatActions from '@/hooks/useChatActions'
+import { useStore } from '../store'
+import { type ChatMessage } from '@/types/os'
+import { useQueryState } from 'nuqs'
+import { COUNCIL_ROLES } from '@/lib/councilRoles'
+import { useAuth } from '@/hooks/useAuth'
+
+const BACKEND = ''  // Same origin via Next.js proxy
+
+const useAIChatStreamHandler = () => {
+  const { user } = useAuth()
+  const setMessages = useStore((state) => state.setMessages)
+  const { addMessage, focusChatInput } = useChatActions()
+  const setIsStreaming = useStore((state) => state.setIsStreaming)
+  const setStreamingErrorMessage = useStore((state) => state.setStreamingErrorMessage)
+  const selectedModel = useStore((state) => state.selectedModel)
+  const [sessionId, setSessionId] = useQueryState('session')
+  const isFastMode = useStore((state) => state.isFastMode)
+  const isWebSearch = useStore((state) => state.isWebSearch)
+  const isImageMode = useStore((state) => state.isImageMode)
+  const isHumanizer = useStore((state) => state.isHumanizer)
+  const isPromptEnhancer = useStore((state) => state.isPromptEnhancer)
+  const isGrammarChecker = useStore((state) => state.isGrammarChecker)
+  const isReasoning = useStore((state) => state.isReasoning)
+  const isCompareMode = useStore((state) => state.isCompareMode)
+  const selectedModel2 = useStore((state) => state.selectedModel2)
+  const temperature = useStore((state) => state.temperature)
+  const persona = useStore((state) => state.persona)
+  const isOpenInterpreter = useStore((state) => state.isOpenInterpreter)
+  const isAgentMode = useStore((state) => state.isAgentMode)
+  const isMem0 = useStore((state) => state.isMem0)
+  const isRag = useStore((state) => state.isRag)
+  const isCouncilMode = useStore((state) => state.isCouncilMode)
+  const councilMembers = useStore((state) => state.councilMembers)
+  const judgeModel = useStore((state) => state.judgeModel)
+  
+  // Ref to allow cancellation
+  const abortRef = useRef<AbortController | null>(null)
+
+  const handleStreamResponse = useCallback(
+    async (input: string | FormData) => {
+      setIsStreaming(true)
+      setStreamingErrorMessage('')
+
+      // Cancel any previous in-flight request
+      if (abortRef.current) {
+        abortRef.current.abort()
+      }
+      abortRef.current = new AbortController()
+
+      const messageContent = input instanceof FormData ? (input.get('message') as string) : input
+
+      addMessage({
+        role: 'user',
+        content: messageContent,
+        created_at: Math.floor(Date.now() / 1000)
+      })
+
+      addMessage({
+        role: 'agent',
+        content: '',
+        created_at: Math.floor(Date.now() / 1000) + 1,
+        streamingError: false
+      })
+
+      try {
+        const messagesToSend = useStore.getState().messages
+          .filter(m => m.role === 'user' || m.role === 'agent')
+          .map(m => ({
+            role: m.role === 'agent' ? 'assistant' : m.role,
+            content: m.content === '' || m.content === '...' ? '' : m.content
+          }))
+
+        // Remove last empty assistant placeholder
+        messagesToSend.pop()
+
+        const systemPromptMap: Record<string, string> = {
+          creative: 'Sen yaratıcı, sınırları zorlayan, özgün fikirler üreten bir yapay zekasın.',
+          technical: 'Sen analitik düşünen, sadece doğrulanmış kesin bilgiler veren, kısa ve öz bir teknik uzmansın.',
+          senior_python: 'Sen 10+ yıllık deneyime sahip bir Kıdemli Python Geliştiricisisin. Kodların PEP8 standardında olmalı.',
+          social_media: 'Sen bir sosyal medya stratejisti ve metin yazarısın. İçerikler viral olmaya yatkın, dikkat çekici olmalı.'
+        }
+        const sysPrompt = systemPromptMap[persona] || undefined
+
+        const requestData = {
+          model_name: selectedModel,
+          messages: messagesToSend,
+          max_tokens: 4096,
+          fast_mode: isFastMode,
+          web_search: isWebSearch,
+          image_mode: isImageMode,
+          humanizer: isHumanizer,
+          prompt_enhancer: isPromptEnhancer,
+          grammar_checker: isGrammarChecker,
+          reasoning: isReasoning,
+          temperature: temperature,
+          system_prompt: sysPrompt,
+          session_id: sessionId,
+          user_id: user?.id || "default_user",
+          agent_mode: isAgentMode,
+          use_mem0: isMem0,
+          use_rag: isRag,
+          stream: true,
+          is_council_mode: isCouncilMode,
+          council_members: councilMembers.map(cm => ({
+            model: cm.model,
+            role_name: COUNCIL_ROLES[cm.roleId]?.name || cm.roleId,
+            role_prompt: COUNCIL_ROLES[cm.roleId]?.prompt || ""
+          })),
+          judge_model: judgeModel || selectedModel
+        }
+
+        // ── Compare Mode (non-streaming parallel fetch) ──────────────────────
+        if (isCompareMode && selectedModel2) {
+          const reqData2 = { ...requestData, model_name: selectedModel2, stream: false }
+
+          setMessages((prev) => {
+            const newM = [...prev]
+            const last = newM[newM.length - 1]
+            if (last && last.role === 'agent') {
+              last.modelName = selectedModel || 'Model 1'
+              last.modelName2 = selectedModel2
+              last.content2 = '...'
+            }
+            return newM
+          })
+
+          const [res1, res2] = await Promise.allSettled([
+            fetch('/api/chat', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ ...requestData, stream: false })
+            }).then(r => r.json()),
+            fetch('/api/chat', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(reqData2)
+            }).then(r => r.json())
+          ])
+
+          let finalSessionId = sessionId
+          if (res1.status === 'fulfilled' && res1.value.session_id) finalSessionId = res1.value.session_id
+          else if (res2.status === 'fulfilled' && res2.value.session_id) finalSessionId = res2.value.session_id
+          if (finalSessionId && finalSessionId !== sessionId) setSessionId(finalSessionId, { shallow: true })
+
+          setMessages((prevMessages) => {
+            const newMessages = [...prevMessages]
+            const lastMessage = newMessages[newMessages.length - 1]
+            if (lastMessage && lastMessage.role === 'agent') {
+              if (res1.status === 'fulfilled') lastMessage.content = res1.value.response
+              else { lastMessage.streamingError = true; lastMessage.content = 'Error: ' + String(res1.reason) }
+              if (res2.status === 'fulfilled') lastMessage.content2 = res2.value.response
+              else { lastMessage.streamingError2 = true; lastMessage.content2 = 'Error: ' + String(res2.reason) }
+            }
+            return newMessages
+          })
+          return
+        }
+
+        // ── Single Model SSE Streaming ────────────────────────────────────────
+        const response = await fetch('/api/chat/stream', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(requestData),
+          signal: abortRef.current.signal
+        })
+
+        if (!response.ok) {
+          const errData = await response.json().catch(() => ({}))
+          throw new Error(errData.detail || `HTTP ${response.status}`)
+        }
+
+        if (!response.body) throw new Error('No response body')
+
+        const reader = response.body.getReader()
+        const decoder = new TextDecoder()
+        let buffer = ''
+
+        while (true) {
+          const { done, value } = await reader.read()
+          if (done) break
+
+          buffer += decoder.decode(value, { stream: true })
+          const lines = buffer.split('\n')
+          buffer = lines.pop() || ''  // Keep incomplete last line
+
+          for (const line of lines) {
+            if (!line.startsWith('data: ')) continue
+            const jsonStr = line.slice(6).trim()
+            if (!jsonStr) continue
+
+            try {
+              const parsed = JSON.parse(jsonStr)
+
+              if (parsed.error) {
+                setMessages((prevMessages) => {
+                  const newMessages = [...prevMessages]
+                  const lastMessage = newMessages[newMessages.length - 1]
+                  if (lastMessage && lastMessage.role === 'agent') {
+                    lastMessage.streamingError = true
+                    lastMessage.content = `Hata: ${parsed.error}`
+                  }
+                  return newMessages
+                })
+                return
+              }
+
+              if (parsed.chunk && !parsed.done) {
+                setMessages((prevMessages) => {
+                  const newMessages = [...prevMessages]
+                  const lastMessage = newMessages[newMessages.length - 1]
+                  if (lastMessage && lastMessage.role === 'agent') {
+                    lastMessage.content = (lastMessage.content || '') + parsed.chunk
+                    lastMessage.modelName = selectedModel || ''
+                  }
+                  return newMessages
+                })
+              }
+
+              if (parsed.done) {
+                if (parsed.session_id && parsed.session_id !== sessionId) {
+                  setSessionId(parsed.session_id, { shallow: true })
+                }
+              }
+            } catch {
+              // Incomplete JSON — wait for next chunk
+            }
+          }
+        }
+
+      } catch (error) {
+        if ((error as Error).name === 'AbortError') return  // User cancelled
+
+        setStreamingErrorMessage((error instanceof Error ? error.message : String(error)))
+        setMessages((prevMessages) => {
+          const newMessages = [...prevMessages]
+          const lastMessage = newMessages[newMessages.length - 1]
+          if (lastMessage && lastMessage.role === 'agent') {
+            lastMessage.streamingError = true
+            lastMessage.content = `Hata: ${error instanceof Error ? error.message : String(error)}`
+          }
+          return newMessages
+        })
+      } finally {
+        focusChatInput()
+        setIsStreaming(false)
+      }
+    },
+    [
+      addMessage, setMessages, setIsStreaming, setStreamingErrorMessage, focusChatInput,
+      selectedModel, selectedModel2, sessionId, setSessionId,
+      isFastMode, isWebSearch, isImageMode, isHumanizer, isPromptEnhancer,
+      isGrammarChecker, isReasoning, isCompareMode, isOpenInterpreter,
+      isMem0, isRag, isAgentMode, temperature, persona,
+      isCouncilMode, councilMembers, judgeModel
+    ]
+  )
+
+  const cancelStream = useCallback(() => {
+    if (abortRef.current) {
+      abortRef.current.abort()
+      abortRef.current = null
+    }
+  }, [])
+
+  return { handleStreamResponse, cancelStream }
+}
+
+export default useAIChatStreamHandler

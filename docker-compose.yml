@@ -1,0 +1,57 @@
+version: "3.9"
+
+services:
+  # ─── Backend ──────────────────────────────────────────────────────────────
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: lumina-backend
+    restart: unless-stopped
+    ports:
+      - "8019:8019"
+    env_file:
+      - .env
+    environment:
+      - HOST=0.0.0.0
+      - PORT=8019
+    volumes:
+      - ./mem0_db:/app/mem0_db
+      - ./rag_vectorstore:/app/rag_vectorstore
+      - ./app.log:/app/app.log
+      - ./settings.json:/app/settings.json
+      # Mount local models directory (read-only)
+      - type: bind
+        source: ${MODELS_DIR:-C:/ollama_models}
+        target: /models
+        read_only: true
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8019/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+    networks:
+      - lumina-net
+
+  # ─── Frontend ─────────────────────────────────────────────────────────────
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.frontend
+    container_name: lumina-frontend
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      - BACKEND_URL=http://backend:8019
+      - NEXT_TELEMETRY_DISABLED=1
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - lumina-net
+
+networks:
+  lumina-net:
+    driver: bridge

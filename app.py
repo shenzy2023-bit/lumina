@@ -1,0 +1,819 @@
+import os
+os.environ["PYTHONIOENCODING"] = "utf-8"
+os.environ["PYTHONUTF8"] = "1"
+import logging
+import json
+import asyncio
+import re
+import base64
+import io
+import traceback
+import ipaddress
+from typing import List, Dict, Any, Optional, AsyncGenerator
+
+from fastapi import FastAPI, HTTPException, BackgroundTasks, Request, UploadFile, File, Form
+from fastapi.staticfiles import StaticFiles
+from fastapi.responses import FileResponse, StreamingResponse, JSONResponse
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, Field
+from starlette.responses import Response
+
+# Optional: slowapi for rate limiting (graceful degradation if not installed)
+try:
+    from slowapi import Limiter, _rate_limit_exceeded_handler
+    from slowapi.util import get_remote_address
+    from slowapi.errors import RateLimitExceeded
+    limiter = Limiter(key_func=get_remote_address)
+    RATE_LIMIT_ENABLED = True
+except ImportError:
+    limiter = None
+    RATE_LIMIT_ENABLED = False
+
+from duckduckgo_search import DDGS
+from youtube_transcript_api import YouTubeTranscriptApi
+from PyPDF2 import PdfReader
+from urllib.parse import urlparse, parse_qs
+
+from llm_manager.config import Config
+from llm_manager.core.model_registry import ModelRegistry
+from llm_manager.core.router import Router
+from llm_manager.core.session_manager import SessionManager
+from llm_manager.core.browser_agent import BrowserAgent
+from llm_manager.core.mem0_manager import Mem0Manager
+from llm_manager.core.crawler_manager import CrawlerManager
+from llm_manager.core.rag_manager import RAGManager
+from llm_manager.core.system_monitor import get_system_stats
+from llm_manager.core.council_manager import CouncilManager
+
+# ─── Logging ──────────────────────────────────────────────────────────────────
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
+    handlers=[
+        logging.FileHandler("app.log", encoding="utf-8"),
+        logging.StreamHandler()
+    ]
+)
+logger = logging.getLogger(__name__)
+
+# ─── App ───────────────────────────────────────────────────────────────────────
+app = FastAPI(
+    title="Lumina Local AI Assistant",
+    description="Çok motorlu, yerel + bulut LLM yönetim platformu.",
+    version="2.0.0"
+)
+
+cors_origins = [origin.strip() for origin in os.getenv("CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000").split(",") if origin.strip()]
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=cors_origins,
+    allow_credentials=False,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+if RATE_LIMIT_ENABLED:
+    app.state.limiter = limiter
+    app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+
+# ─── Component Init ────────────────────────────────────────────────────────────
+registry = ModelRegistry()
+registry.scan_models()
+router = Router(registry)
+SUPABASE_URL = os.environ.get("NEXT_PUBLIC_SUPABASE_URL", "https://REDACTED_PROJECT.supabase.co")
+SUPABASE_KEY = os.environ.get("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", "REDACTED_SUPABASE_PUBLISHABLE_KEY")
+session_manager = SessionManager(supabase_url=SUPABASE_URL, supabase_key=SUPABASE_KEY)
+browser_agent = BrowserAgent()
+mem0_manager = Mem0Manager.get_instance()
+rag_manager = RAGManager.get_instance()
+
+os.makedirs("static", exist_ok=True)
+app.mount("/static", StaticFiles(directory="static"), name="static")
+
+# ─── Pydantic Models ───────────────────────────────────────────────────────────
+
+class Message(BaseModel):
+    role: str
+    content: str
+
+class ChatRequest(BaseModel):
+    messages: List[Message]
+    model_name: str
+    session_id: Optional[str] = ""
+    user_id: Optional[str] = "default_user"
+    agent_mode: Optional[bool] = False
+    max_tokens: int = Field(default=512, ge=1, le=8192)
+    fast_mode: bool = False
+    web_search: bool = False
+    selected_entities: Optional[List[str]] = None
+    image_mode: bool = False
+    humanizer: bool = False
+    prompt_enhancer: bool = False
+    grammar_checker: bool = False
+    reasoning: bool = False
+    use_mem0: bool = False
+    use_rag: bool = False
+    temperature: float = Field(default=0.7, ge=0.0, le=2.0)
+    system_prompt: Optional[str] = None
+    stream: bool = False  # NEW: streaming flag
+    is_council_mode: bool = False
+    council_members: List[dict] = Field(default_factory=list)
+    judge_model: Optional[str] = None
+
+class RenameSessionRequest(BaseModel):
+    name: str
+
+class TitleRequest(BaseModel):
+    model_name: str
+    prompt: str
+
+class SettingsRequest(BaseModel):
+    models_dir: str
+    airllm_threshold: float
+    gemini_api_key: str = ""
+    browser_use_gemini_api_key: str = ""
+    browser_use_cloud_api_key: str = ""
+    groq_api_key: str = ""
+    anthropic_api_key: str = ""
+    openrouter_api_key: str = ""
+
+class BranchRequest(BaseModel):
+    run_index: int
+
+# ─── Helpers ──────────────────────────────────────────────────────────────────
+
+def _build_system_prompt_injections(request: ChatRequest, dict_messages: list) -> None:
+    """Inject system prompts based on active plugins (mutates dict_messages in-place)."""
+    humanizer_prompt = """[ROLE & TASK]
+Sen uzman bir editör ve metin insanlaştırma (humanizer) uzmanısın. Görevin, sana verilen metni anlamını ve ana mesajını KESİNLİKLE değiştirmeden, AI algılama araçlarının (%0 AI tespiti vereceği) tamamen doğal bir insan kalemiyle yeniden yazmaktır.
+
+[CORE MECHANICAL RULES - MUST FOLLOW]
+1. BURSTINESS: Cümle uzunluklarını sert varyasyona uğrat. Çok kısa (1-4 kelime) ile uzun cümleleri rastgele harmanla.
+2. PERPLEXITY: Standart AI geçiş bağlaçlarını KESİNLİKLE KULLANMA.
+   YASAKLI: "Sonuç olarak", "Özetle", "Bununla birlikte", "Ayrıca", "Şüphesiz", "Önemli bir rol oynar".
+   YERİNE: "Lafı uzatmadan söyleyeyim", "İşin garibi", "Açıkçası", "Zaten", "Neyse".
+3. İNSANİ PÜRÜZLER: Şiirsel/abartılı metaforlardan KESİNLİKLE UZAK DUR. Yer yer devrik cümleler kullan.
+
+[PROCESSING STEPS]
+Adım 1: Robotik kalıpları tespit et.
+Adım 2: Paragraf paragraf ele alıp cümle yapılarını (uzun-kısa) kır.
+Adım 3: Sadece nihai insanlaştırılmış metni ver."""
+
+    if getattr(request, "humanizer", False):
+        dict_messages.insert(0, {"role": "system", "content": humanizer_prompt})
+
+    if getattr(request, "prompt_enhancer", False):
+        last_user_msg = next((m for m in reversed(dict_messages) if m["role"] == "user"), None)
+        if last_user_msg:
+            last_user_msg["content"] = (
+                f"Kullanıcı şu kısa/eksik istemi girdi: '{last_user_msg['content']}'. "
+                "Lütfen bu istemi LLM'in en iyi anlayacağı, detaylı ve yapısal bir prompt'a dönüştür. "
+                "Doğrudan geliştirilmiş istemi ver."
+            )
+
+    if getattr(request, "grammar_checker", False):
+        dict_messages.insert(0, {
+            "role": "system",
+            "content": "Sen bir dil bilgisi ve imla düzeltici uzmansın. Kullanıcının verdiği metnin İÇERİĞİNİ ASLA DEĞİŞTİRME, sadece noktalama, imla hataları ve anlatım bozukluklarını düzelt. Ek açıklama yapma."
+        })
+
+    if getattr(request, "reasoning", False):
+        dict_messages.insert(0, {
+            "role": "system",
+            "content": "Sen adım adım düşünen (Chain-of-Thought) bir mantık uzmanısın. Herhangi bir sonuca varmadan önce problemin çözümünü mantıksal adımlara bölerek <düşünce></düşünce> etiketleri arasında sesli düşün."
+        })
+
+    if getattr(request, "system_prompt", None):
+        dict_messages.insert(0, {"role": "system", "content": request.system_prompt})
+
+
+async def _build_context(request: ChatRequest, dict_messages: list) -> None:
+    """Add URL crawl, Mem0, RAG context to last user message (mutates in-place)."""
+    last_user_msg = next((m for m in reversed(dict_messages) if m["role"] == "user"), None)
+    if not last_user_msg:
+        return
+
+    combined_context = ""
+
+    # Mem0 memory context
+    if request.use_mem0:
+        mem_context = mem0_manager.get_context(last_user_msg["content"], user_id=request.user_id or "default_user")
+        if mem_context:
+            combined_context += mem_context + "\n\n"
+
+    # RAG context
+    if request.use_rag:
+        try:
+            rag_context = rag_manager.query(last_user_msg["content"], user_id=request.user_id or "default_user")
+            if rag_context:
+                combined_context += rag_context + "\n\n"
+        except Exception as e:
+            logger.error(f"RAG sorgu hatası: {e}")
+
+    # URL crawling
+    url_pattern = r'https?://[^\s<>()\[\]{}]+\b'
+    urls_in_msg = re.findall(url_pattern, last_user_msg["content"])
+    urls_in_msg = [url for url in urls_in_msg if _is_public_http_url(url)]
+    if urls_in_msg:
+        crawler = CrawlerManager.get_instance()
+        try:
+            crawled_data = await crawler.crawl_urls(urls_in_msg)
+            crawl_context = ""
+            for url, markdown in crawled_data.items():
+                crawl_context += f"\n--- {url} İçeriği ---\n{markdown[:15000]}\n-------------------\n"
+            if crawl_context:
+                combined_context += "Aşağıda mesajımda geçen bağlantıların detaylı içerikleri bulunuyor:\n" + crawl_context + "\n\n"
+        except Exception as e:
+            logger.error(f"Crawl hatası: {e}")
+
+    if combined_context:
+        last_user_msg["content"] = combined_context + "Kullanıcı Sorusu/Mesajı:\n" + last_user_msg["content"]
+
+
+async def _apply_auto_triggers(dict_messages: list, request: ChatRequest) -> None:
+    """Auto-triggers: YouTube, fact-check, code reviewer, PDF, image mode."""
+    last_user_msg = next((m for m in reversed(dict_messages) if m["role"] == "user"), None)
+    if not last_user_msg:
+        return
+
+    content_lower = last_user_msg["content"].lower()
+
+    # 1. YouTube
+    yt_match = re.search(r'(?:v=|youtu\.be/|youtube\.com/embed/)([^&?]+)', last_user_msg["content"])
+    if yt_match:
+        try:
+            transcript = YouTubeTranscriptApi.get_transcript(yt_match.group(1), languages=["tr", "en"])
+            text = " ".join([t["text"] for t in transcript])
+            last_user_msg["content"] += (
+                f"\n\n[SİSTEM: YouTube altyazısı:\n{text[:5000]}]"
+            )
+        except Exception as e:
+            logger.error(f"YouTube altyazı hatası: {e}")
+
+    # 2. Fact-checker
+    if any(kw in content_lower for kw in ["doğrula", "fact-check", "teyit et"]):
+        try:
+            results = DDGS().text(last_user_msg["content"], max_results=2)
+            if results:
+                ctx = "Aşağıdaki internet sonuçlarını kullanarak doğruluk kontrolü yap:\n"
+                for r in results:
+                    ctx += f"- {r.get('body', '')}\n"
+                last_user_msg["content"] += f"\n\n[SİSTEM BAĞLAMI: {ctx}]"
+        except Exception:
+            pass
+
+    # 3. Code reviewer
+    if "```" in last_user_msg["content"] and any(kw in content_lower for kw in ["incele", "hata", "review"]):
+        dict_messages.insert(0, {
+            "role": "system",
+            "content": "Sen bir Kıdemli Yazılım Mühendisisin. Verilen kodu performans, güvenlik ve mimari açıdan incele."
+        })
+
+    # 4. PDF reader
+    if "data:application/pdf;base64," in last_user_msg["content"]:
+        try:
+            def pdf_replacer(match):
+                b64_data = match.group(1)
+                pdf_bytes = base64.b64decode(b64_data)
+                reader = PdfReader(io.BytesIO(pdf_bytes))
+                extracted = "".join(page.extract_text() + "\n" for page in reader.pages)
+                return f"[PDF İÇERİĞİ BAŞLANGICI]\n{extracted}\n[PDF İÇERİĞİ SONU]"
+            last_user_msg["content"] = re.sub(
+                r'data:application/pdf;base64,([A-Za-z0-9+/=]+)',
+                pdf_replacer,
+                last_user_msg["content"]
+            )
+        except Exception as e:
+            logger.error(f"PDF okuma hatası: {e}")
+
+    # 5. Image mode
+    if request.image_mode:
+        last_user_msg["content"] = (
+            f"{last_user_msg['content']}\n\n"
+            "[SİSTEM TALİMATI: Bu bir GÖRÜNTÜ ÜRETME isteğidir. "
+            "Yukarıdaki isteği detaylı ve yaratıcı bir İNGİLİZCE resim promptuna dönüştür. "
+            "SADECE İNGİLİZCE PROMPTU YAZ.]"
+        )
+
+    # 6. Web search
+    if request.web_search:
+        query = last_user_msg["content"]
+        try:
+            results = DDGS().text(query, max_results=3)
+            if results:
+                search_context = "Aşağıdaki güncel internet arama sonuçlarını kullanarak kullanıcının sorusunu yanıtla:\n\n"
+                urls_to_crawl = []
+                for i, r in enumerate(results, 1):
+                    search_context += f"{i}. {r.get('title', '')}: {r.get('body', '')}\n"
+                    if r.get("href"):
+                        url = r.get("href")
+                        if _is_public_http_url(url):
+                            urls_to_crawl.append(url)
+
+                if urls_to_crawl:
+                    crawler = CrawlerManager.get_instance()
+                    try:
+                        crawled_data = await crawler.crawl_urls(urls_to_crawl[:2])
+                        for url, markdown in crawled_data.items():
+                            search_context += f"\n--- {url} İçeriği ---\n{markdown[:4000]}\n---"
+                    except Exception as e:
+                        logger.error(f"Derin arama hatası: {e}")
+                last_user_msg["content"] = f"{search_context}\nSoru: {query}"
+        except Exception as e:
+            logger.error(f"Web arama hatası: {e}")
+
+    # 7. Fast mode
+    if request.fast_mode:
+        dict_messages.insert(0, {
+            "role": "system",
+            "content": "Sen hızlı bir asistansın. Yanıtlarını çok kısa, öz ve doğrudan ver."
+        })
+
+
+def _is_public_http_url(url: str | None) -> bool:
+    """Reject non-HTTP, localhost and literal private-network crawl targets."""
+    if not url:
+        return False
+    parsed = urlparse(url)
+    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+        return False
+    hostname = parsed.hostname.lower().rstrip(".")
+    if hostname in {"localhost", "localhost.localdomain"} or hostname.endswith(".local"):
+        return False
+    try:
+        address = ipaddress.ip_address(hostname)
+        return not (address.is_private or address.is_loopback or address.is_link_local or address.is_reserved or address.is_multicast)
+    except ValueError:
+        return True
+
+
+async def _generate_response(request: ChatRequest, dict_messages: list) -> str:
+    """Run the appropriate engine and return the final response."""
+    last_user_msg = next((m for m in reversed(dict_messages) if m["role"] == "user"), None)
+
+    if request.agent_mode:
+        return browser_agent.run_sync(last_user_msg["content"] if last_user_msg else "")
+    else:
+        response = router.generate(
+            messages=dict_messages,
+            model_name=request.model_name,
+            max_new_tokens=request.max_tokens,
+            temperature=request.temperature
+        )
+        # Humanizer 2nd pass
+        if request.humanizer and response:
+            critique_prompt = (
+                "Sen acımasız bir anti-AI editörüsün. Aşağıdaki metni dikkatlice oku. "
+                "Eğer içinde yapay zekanın yazdığını ele veren en ufak bir şablon varsa "
+                "(örn: 'Kısacası', 'Bununla birlikte', 'Sonuç olarak') "
+                "ya da aşırı abartılı, ağdalı metaforlar kullanılmışsa, bunları acımasızca SİL "
+                "ve tamamen doğal, sıradan bir insanın diline çevir. "
+                "Metnin orijinal anlamını KESİNLİKLE değiştirme.\n\n"
+                "SADECE NİHAİ DÜZELTİLMİŞ METNİ VER.\n\n"
+                f"[İNCELENECEK METİN]\n{response}"
+            )
+            response = router.generate(
+                messages=[{"role": "user", "content": critique_prompt}],
+                model_name=request.model_name,
+                max_new_tokens=request.max_tokens,
+                temperature=0.85
+            ).strip()
+
+        return response
+
+
+async def _process_image_mode(response: str) -> str:
+    import urllib.parse
+    clean_prompt = response.replace("Prompt Inserted:", "").replace("`", "").strip()
+    encoded_prompt = urllib.parse.quote(clean_prompt)
+    return f"![Resim](https://image.pollinations.ai/prompt/{encoded_prompt}?width=1024&height=1024&nologo=true)"
+
+
+# ─── Routes ───────────────────────────────────────────────────────────────────
+
+@app.get("/")
+def read_root():
+    return FileResponse("static/index.html")
+
+
+@app.get("/api/models")
+def list_models():
+    models = router.registry.list_models()
+    engine_map = {
+        "airllm": "AirLLM", "gemini": "Gemini", "groq": "Groq",
+        "anthropic": "Anthropic", "openrouter": "OpenRouter", "hf": "HF"
+    }
+    for m in models:
+        engine = m.get("recommended_engine", "")
+        if m.get("type") == "ollama_gguf":
+            m["engine_display"] = "Ollama"
+        else:
+            m["engine_display"] = engine_map.get(engine, "HF")
+    return {"models": models}
+
+
+@app.get("/api/system/stats")
+def system_stats():
+    """Real-time CPU, RAM, GPU usage."""
+    return get_system_stats()
+
+
+@app.get("/api/model/status")
+def model_status():
+    """Returns which model is currently loaded in memory."""
+    return {
+        "active_model": router.active_model_name,
+        "active_engine": type(router.active_engine).__name__ if router.active_engine else None,
+    }
+
+
+# ─── Main Chat Endpoint ────────────────────────────────────────────────────────
+
+@app.post("/api/chat")
+async def chat(request: ChatRequest, background_tasks: BackgroundTasks):
+    logger.info(f"Chat isteği: Model={request.model_name}, Mesaj sayısı={len(request.messages)}")
+
+    dict_messages = [{"role": m.role, "content": m.content} for m in request.messages]
+    last_user_content = request.messages[-1].content if request.messages else ""
+
+    # Build context (Mem0 + RAG + URL crawl)
+    await _build_context(request, dict_messages)
+
+    # Auto-triggers
+    await _apply_auto_triggers(dict_messages, request)
+
+    # System prompt injections
+    _build_system_prompt_injections(request, dict_messages)
+
+    try:
+        if request.is_council_mode and request.council_members and request.judge_model:
+            response_text = CouncilManager.sync_council(
+                router=router,
+                messages=dict_messages,
+                council_members=request.council_members,
+                judge_model=request.judge_model,
+                max_tokens=request.max_tokens,
+                temperature=request.temperature
+            )
+        else:
+            response_text = await _generate_response(request, dict_messages)
+
+        if request.image_mode:
+            response_text = await _process_image_mode(response_text)
+
+        if not response_text or not response_text.strip():
+            response_text = "🚨 **HATA:** Model boş cevap döndürdü. Context penceresi aşılmış olabilir."
+
+        # Session management
+        session_id = request.session_id
+        if not session_id:
+            title = last_user_content[:40] + "..." if len(last_user_content) > 40 else last_user_content
+            if not title.strip():
+                title = "Yeni Sohbet"
+            
+            session_model = request.model_name
+            if request.is_council_mode and request.judge_model:
+                session_model = "Council: " + request.judge_model
+                
+        if request.session_id:
+            session_id = request.session_id
+            session_manager.add_interaction(session_id, last_user_content, response_text, user_id=request.user_id, model_name=request.model_name)
+        else:
+            title_guess = last_user_content[:30] + "..." if last_user_content else "Yeni Oturum"
+            session_id = session_manager.create_session(request.model_name, title_guess, last_user_content, response_text, user_id=request.user_id)
+
+        if request.use_mem0 and last_user_content:
+            background_tasks.add_task(mem0_manager.add_interaction, last_user_content, response_text, user_id=request.user_id, router=router, eval_model=request.model_name)
+
+        return {"response": response_text, "session_id": session_id}
+
+    except Exception as e:
+        logger.error(f"Chat hatası: {traceback.format_exc()}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+# ─── Streaming Chat Endpoint ──────────────────────────────────────────────────
+
+@app.post("/api/chat/stream")
+async def chat_stream(request: ChatRequest, background_tasks: BackgroundTasks):
+    """SSE streaming endpoint — sends tokens as they are generated."""
+    logger.info(f"Stream isteği: Model={request.model_name}")
+
+    dict_messages = [{"role": m.role, "content": m.content} for m in request.messages]
+    last_user_content = request.messages[-1].content if request.messages else ""
+
+    await _build_context(request, dict_messages)
+    await _apply_auto_triggers(dict_messages, request)
+    _build_system_prompt_injections(request, dict_messages)
+
+    async def event_generator() -> AsyncGenerator[str, None]:
+        full_response = ""
+        session_id = request.session_id or ""
+
+        try:
+            if request.is_council_mode and request.council_members and request.judge_model:
+                async for chunk in CouncilManager.stream_council(
+                    router=router,
+                    messages=dict_messages,
+                    council_members=request.council_members,
+                    judge_model=request.judge_model,
+                    max_tokens=request.max_tokens,
+                    temperature=request.temperature
+                ):
+                    if '"done": true' in chunk and '"full_context":' in chunk:
+                        try:
+                            data_str = chunk.replace("data: ", "").strip()
+                            data_json = json.loads(data_str)
+                            full_response = data_json.get("full_context", "")
+                        except:
+                            pass
+                        yield chunk
+                    else:
+                        yield chunk
+                
+                # Session save for council mode (Stream)
+                if request.session_id:
+                    session_id = request.session_id
+                    session_manager.add_interaction(session_id, last_user_content, full_response, user_id=request.user_id, model_name=request.model_name)
+                else:
+                    title_guess = last_user_content[:30] + "..." if last_user_content else "Yeni Oturum"
+                    session_id = session_manager.create_session("Council", title_guess, last_user_content, full_response, user_id=request.user_id)
+                
+                if request.use_mem0 and last_user_content:
+                    background_tasks.add_task(mem0_manager.add_interaction, last_user_content, full_response, user_id=request.user_id, router=router, eval_model=request.model_name)
+                
+                yield f"data: {json.dumps({'chunk': '', 'done': True, 'session_id': session_id})}\n\n"
+                return # End stream generator for council mode
+
+            # Check if engine supports streaming
+            router._switch_model(request.model_name)
+            engine = router.active_engine
+
+            # Try native streaming if available
+            has_stream = hasattr(engine, "stream_generate")
+
+            if has_stream and not request.agent_mode:
+                async for chunk in engine.stream_generate(dict_messages, max_new_tokens=request.max_tokens, temperature=request.temperature):
+                    full_response += chunk
+                    yield f"data: {json.dumps({'chunk': chunk, 'done': False})}\n\n"
+                    await asyncio.sleep(0)
+            else:
+                # Fallback: run blocking call in threadpool, yield full response at once
+                loop = asyncio.get_event_loop()
+                full_response = await loop.run_in_executor(
+                    None,
+                    lambda: router.generate(
+                        messages=dict_messages,
+                        model_name=request.model_name,
+                        max_new_tokens=request.max_tokens,
+                        temperature=request.temperature
+                    )
+                )
+                # Simulate streaming for better UX
+                words = full_response.split(" ")
+                for i in range(0, len(words), 3):
+                    chunk = " ".join(words[i:i+3]) + " "
+                    yield f"data: {json.dumps({'chunk': chunk, 'done': False})}\n\n"
+                    await asyncio.sleep(0.01)
+
+            if request.image_mode:
+                full_response = await _process_image_mode(full_response)
+                yield f"data: {json.dumps({'chunk': full_response, 'done': False})}\n\n"
+
+            # Session save (Normal Stream)
+            if request.session_id:
+                session_id = request.session_id
+                session_manager.add_interaction(session_id, last_user_content, full_response, user_id=request.user_id, model_name=request.model_name)
+            else:
+                title_guess = last_user_content[:30] + "..." if last_user_content else "Yeni Oturum"
+                session_id = session_manager.create_session(request.model_name, title_guess, last_user_content, full_response, user_id=request.user_id)
+
+            if request.use_mem0 and last_user_content:
+                background_tasks.add_task(mem0_manager.add_interaction, last_user_content, full_response, user_id=request.user_id, router=router, eval_model=request.model_name)
+
+            yield f"data: {json.dumps({'chunk': '', 'done': True, 'session_id': session_id})}\n\n"
+
+        except Exception as e:
+            logger.error(f"Stream hatası: {traceback.format_exc()}")
+            yield f"data: {json.dumps({'error': str(e), 'done': True})}\n\n"
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+            "Connection": "keep-alive",
+        }
+    )
+
+
+# ─── RAG Endpoints ────────────────────────────────────────────────────────────
+
+@app.post("/api/rag/upload")
+async def rag_upload(file: UploadFile = File(...), user_id: str = Form(default="default_user")):
+    """Upload and ingest a document into the RAG knowledge base."""
+    content = await file.read()
+    if len(content) > 10 * 1024 * 1024:  # 10MB limit
+        raise HTTPException(status_code=413, detail="Dosya çok büyük (Maks 10MB)")
+    try:
+        result = rag_manager.ingest(content, file.filename or "document", user_id=user_id)
+        return result
+    except Exception as e:
+        logger.error(f"RAG upload hatası: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.get("/api/rag/documents")
+def rag_list(user_id: str = "default_user"):
+    """List uploaded documents for a user."""
+    return {"documents": rag_manager.list_documents(user_id=user_id)}
+
+
+@app.delete("/api/rag/documents/{doc_id}")
+def rag_delete(doc_id: str, user_id: str = "default_user"):
+    """Delete a document from the knowledge base."""
+    if rag_manager.delete_document(doc_id, user_id=user_id):
+        return {"status": "deleted", "doc_id": doc_id}
+    raise HTTPException(status_code=404, detail="Doküman bulunamadı")
+
+
+# ─── STT Endpoint ────────────────────────────────────────────────────────────
+
+@app.post("/api/stt")
+async def speech_to_text(audio: UploadFile = File(...)):
+    """Convert uploaded audio to text using Whisper (local)."""
+    try:
+        import whisper  # type: ignore
+        import tempfile
+
+        content = await audio.read()
+        suffix = os.path.splitext(audio.filename or ".webm")[1] or ".webm"
+
+        with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
+            tmp.write(content)
+            tmp_path = tmp.name
+
+        try:
+            model = whisper.load_model("base")
+            result = model.transcribe(tmp_path, language="tr")
+            return {"text": result["text"]}
+        finally:
+            os.unlink(tmp_path)
+
+    except ImportError:
+        raise HTTPException(status_code=503, detail="openai-whisper paketi yüklü değil.")
+    except Exception as e:
+        logger.error(f"STT hatası: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+# ─── TTS Endpoint ─────────────────────────────────────────────────────────────
+
+@app.post("/api/tts")
+async def text_to_speech(request: Request):
+    """Convert text to speech using edge-tts (Microsoft Neural TTS, free)."""
+    try:
+        import edge_tts  # type: ignore
+        import tempfile
+
+        body = await request.json()
+        text = body.get("text", "")
+        voice = body.get("voice", "tr-TR-AhmetNeural")
+
+        if not text:
+            raise HTTPException(status_code=400, detail="Metin boş olamaz.")
+
+        with tempfile.NamedTemporaryFile(suffix=".mp3", delete=False) as tmp:
+            tmp_path = tmp.name
+
+        communicate = edge_tts.Communicate(text, voice)
+        await communicate.save(tmp_path)
+
+        with open(tmp_path, "rb") as f:
+            audio_bytes = f.read()
+        os.unlink(tmp_path)
+
+        return Response(content=audio_bytes, media_type="audio/mpeg")
+
+    except ImportError:
+        raise HTTPException(status_code=503, detail="edge-tts paketi yüklü değil.")
+    except Exception as e:
+        logger.error(f"TTS hatası: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+# ─── Session Endpoints ────────────────────────────────────────────────────────
+
+@app.get("/api/sessions")
+def get_sessions(type: str = "agent", component_id: str = ""):
+    sessions = session_manager.get_sessions_by_model(component_id)
+    return {
+        "data": sessions,
+        "meta": {"page": 1, "limit": 100, "total_pages": 1, "total_count": len(sessions)}
+    }
+
+
+@app.get("/api/sessions/{session_id}/runs")
+def get_session_runs(session_id: str):
+    session = session_manager.get_session(session_id)
+    if not session:
+        raise HTTPException(status_code=404, detail="Session not found")
+    return session.get("runs", [])
+
+
+@app.put("/api/sessions/{session_id}")
+def rename_session(session_id: str, request: RenameSessionRequest):
+    if session_manager.rename_session(session_id, request.name):
+        return {"status": "success"}
+    raise HTTPException(status_code=404, detail="Session not found")
+
+
+@app.delete("/api/sessions/{session_id}")
+def delete_session(session_id: str):
+    if session_manager.delete_session(session_id):
+        return {"status": "success"}
+    raise HTTPException(status_code=404, detail="Oturum bulunamadı")
+
+
+@app.post("/api/sessions/{session_id}/branch")
+def branch_session(session_id: str, request: BranchRequest):
+    new_session_id = session_manager.branch_session(session_id, request.run_index)
+    if new_session_id:
+        return {"status": "success", "new_session_id": new_session_id}
+    raise HTTPException(status_code=404, detail="Oturum veya geçersiz index bulunamadı")
+
+
+# ─── Settings Endpoints ───────────────────────────────────────────────────────
+
+@app.get("/api/settings")
+def get_settings():
+    return {
+        "models_dir": Config.MODELS_DIR,
+        "airllm_threshold": Config.AIRLLM_THRESHOLD_GB,
+        "gemini_api_key": Config.GEMINI_API_KEY,
+        "browser_use_gemini_api_key": Config.BROWSER_USE_GEMINI_API_KEY,
+        "browser_use_cloud_api_key": Config.BROWSER_USE_CLOUD_API_KEY,
+        "groq_api_key": Config.GROQ_API_KEY,
+        "anthropic_api_key": Config.ANTHROPIC_API_KEY,
+        "openrouter_api_key": Config.OPENROUTER_API_KEY
+    }
+
+
+@app.post("/api/settings")
+def update_settings(req: SettingsRequest):
+    try:
+        Config.set_models_dir(req.models_dir)
+        Config.set_airllm_threshold(req.airllm_threshold)
+        Config.set_gemini_api_key(req.gemini_api_key)
+        Config.set_browser_use_gemini_api_key(req.browser_use_gemini_api_key)
+        Config.set_browser_use_cloud_api_key(req.browser_use_cloud_api_key)
+        Config.set_groq_api_key(req.groq_api_key)
+        Config.set_anthropic_api_key(req.anthropic_api_key)
+        Config.set_openrouter_api_key(req.openrouter_api_key)
+        registry.scan_models()
+        return {"status": "success", "message": "Ayarlar güncellendi ve modeller yeniden tarandı."}
+    except Exception as e:
+        logger.error(f"Ayarlar güncellenirken hata: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+# ─── Misc Endpoints ───────────────────────────────────────────────────────────
+
+@app.post("/api/title")
+def generate_title(request: TitleRequest):
+    try:
+        title = router.generate(
+            messages=[{"role": "user", "content": f"Aşağıdaki metin için en fazla 4 kelimelik kısa bir sohbet başlığı yaz. Sadece başlığı ver:\n\n{request.prompt}"}],
+            model_name=request.model_name,
+            max_new_tokens=20
+        )
+        title = title.replace("Sohbet Başlığı:", "").replace("Başlık:", "").strip().strip('"\'')
+        return {"title": title}
+    except Exception as e:
+        logger.error(f"Başlık üretme hatası: {e}")
+        return {"title": "Yeni Sohbet"}
+
+
+@app.get("/api/logs")
+def get_logs():
+    try:
+        if os.path.exists("app.log"):
+            with open("app.log", "r", encoding="utf-8") as f:
+                lines = f.readlines()
+            return {"logs": "".join(lines[-100:])}
+        return {"logs": "Henüz log kaydı bulunmuyor."}
+    except Exception as e:
+        return {"logs": f"Log okuma hatası: {str(e)}"}
+
+
+@app.get("/health")
+def health_check():
+    return {"status": "ok", "version": "2.0.0"}
+
+
+if __name__ == "__main__":
+    import uvicorn
+    host = os.getenv("HOST", "127.0.0.1")
+    port = int(os.getenv("PORT", "8019"))
+    uvicorn.run(app, host=host, port=port)

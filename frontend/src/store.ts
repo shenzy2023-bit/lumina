@@ -1,0 +1,223 @@
+import { create } from 'zustand'
+import { persist, createJSONStorage } from 'zustand/middleware'
+
+import {
+  AgentDetails,
+  SessionEntry,
+  TeamDetails,
+  type ChatMessage
+} from '@/types/os'
+
+export interface PinnedItem {
+  id: string;
+  content: string;
+}
+
+export interface CouncilMemberConfig {
+  roleId: string;
+  model: string;
+}
+
+interface Store {
+  hydrated: boolean
+  setHydrated: () => void
+  streamingErrorMessage: string
+  setStreamingErrorMessage: (streamingErrorMessage: string) => void
+  endpoints: {
+    endpoint: string
+    id__endpoint: string
+  }[]
+  setEndpoints: (
+    endpoints: {
+      endpoint: string
+      id__endpoint: string
+    }[]
+  ) => void
+  isStreaming: boolean
+  setIsStreaming: (isStreaming: boolean) => void
+  isEndpointActive: boolean
+  setIsEndpointActive: (isActive: boolean) => void
+  isEndpointLoading: boolean
+  setIsEndpointLoading: (isLoading: boolean) => void
+  messages: ChatMessage[]
+  setMessages: (
+    messages: ChatMessage[] | ((prevMessages: ChatMessage[]) => ChatMessage[])
+  ) => void
+  chatInputRef: React.RefObject<HTMLTextAreaElement | null>
+  selectedEndpoint: string
+  setSelectedEndpoint: (selectedEndpoint: string) => void
+  authToken: string
+  setAuthToken: (authToken: string) => void
+  agents: AgentDetails[]
+  setAgents: (agents: AgentDetails[]) => void
+  teams: TeamDetails[]
+  setTeams: (teams: TeamDetails[]) => void
+  selectedModel: string | null
+  setSelectedModel: (model: string | null) => void
+  isCompareMode: boolean
+  setIsCompareMode: (val: boolean) => void
+  selectedModel2: string | null
+  setSelectedModel2: (model: string | null) => void
+  temperature: number
+  setTemperature: (val: number) => void
+  persona: string
+  setPersona: (val: string) => void
+  isAgentMode: boolean
+  setIsAgentMode: (val: boolean) => void
+  mode: 'agent' | 'team'
+  setMode: (mode: 'agent' | 'team') => void
+  sessionsData: SessionEntry[] | null
+  setSessionsData: (
+    sessionsData:
+      | SessionEntry[]
+      | ((prevSessions: SessionEntry[] | null) => SessionEntry[] | null)
+  ) => void
+  isSessionsLoading: boolean
+  setIsSessionsLoading: (isSessionsLoading: boolean) => void
+  pinnedItems: PinnedItem[]
+  setPinnedItems: (items: PinnedItem[]) => void
+  attachedFiles: { name: string; content: string }[]
+  setAttachedFiles: (files: { name: string; content: string }[] | ((prev: { name: string; content: string }[]) => { name: string; content: string }[])) => void
+  isFastMode: boolean
+  setIsFastMode: (isFastMode: boolean) => void
+  isWebSearch: boolean
+  setIsWebSearch: (isWebSearch: boolean) => void
+  isImageMode: boolean
+  setIsImageMode: (isImageMode: boolean) => void
+  isHumanizer: boolean
+  setIsHumanizer: (val: boolean) => void
+  isPromptEnhancer: boolean
+  setIsPromptEnhancer: (val: boolean) => void
+  isGrammarChecker: boolean
+  setIsGrammarChecker: (val: boolean) => void
+  isReasoning: boolean
+  setIsReasoning: (val: boolean) => void
+  isMem0: boolean
+  setIsMem0: (val: boolean) => void
+  isOpenInterpreter: boolean
+  setIsOpenInterpreter: (isOpenInterpreter: boolean) => void
+  isMobileSidebarOpen: boolean
+  setIsMobileSidebarOpen: (isOpen: boolean) => void
+  isRag: boolean
+  setIsRag: (val: boolean) => void
+  isCouncilMode: boolean
+  setIsCouncilMode: (val: boolean) => void
+  councilMembers: CouncilMemberConfig[]
+  setCouncilMembers: (val: CouncilMemberConfig[]) => void
+  judgeModel: string | null
+  setJudgeModel: (val: string | null) => void
+}
+
+export const useStore = create<Store>()(
+  persist(
+    (set) => ({
+      hydrated: false,
+      setHydrated: () => set({ hydrated: true }),
+      streamingErrorMessage: '',
+      setStreamingErrorMessage: (streamingErrorMessage) =>
+        set(() => ({ streamingErrorMessage })),
+      endpoints: [],
+      setEndpoints: (endpoints) => set(() => ({ endpoints })),
+      isStreaming: false,
+      setIsStreaming: (isStreaming) => set(() => ({ isStreaming })),
+      isEndpointActive: false,
+      setIsEndpointActive: (isActive) =>
+        set(() => ({ isEndpointActive: isActive })),
+      isEndpointLoading: true,
+      setIsEndpointLoading: (isLoading) =>
+        set(() => ({ isEndpointLoading: isLoading })),
+      messages: [],
+      setMessages: (messages) =>
+        set((state) => ({
+          messages:
+            typeof messages === 'function' ? messages(state.messages) : messages
+        })),
+      chatInputRef: { current: null },
+      selectedEndpoint: '',
+      setSelectedEndpoint: (selectedEndpoint) =>
+        set(() => ({ selectedEndpoint })),
+      authToken: '',
+      setAuthToken: (authToken) => set(() => ({ authToken })),
+      agents: [],
+      setAgents: (agents) => set({ agents }),
+      teams: [],
+      setTeams: (teams) => set({ teams }),
+      selectedModel: null,
+      setSelectedModel: (model) => set(() => ({ selectedModel: model })),
+      isCompareMode: false,
+      setIsCompareMode: (val) => set(() => ({ isCompareMode: val })),
+      selectedModel2: null,
+      setSelectedModel2: (model) => set(() => ({ selectedModel2: model })),
+      temperature: 0.7,
+      setTemperature: (val) => set(() => ({ temperature: val })),
+      persona: 'default',
+      setPersona: (val) => set(() => ({ persona: val })),
+      isAgentMode: false,
+      setIsAgentMode: (val) => set(() => ({ isAgentMode: val })),
+      mode: 'agent',
+      setMode: (mode) => set(() => ({ mode })),
+      sessionsData: null,
+      setSessionsData: (sessionsData) =>
+        set((state) => ({
+          sessionsData:
+            typeof sessionsData === 'function'
+              ? sessionsData(state.sessionsData)
+              : sessionsData
+        })),
+      isSessionsLoading: false,
+      setIsSessionsLoading: (isSessionsLoading) =>
+        set(() => ({ isSessionsLoading })),
+      pinnedItems: [],
+      setPinnedItems: (items) => set(() => ({ pinnedItems: items })),
+      attachedFiles: [],
+      setAttachedFiles: (files) =>
+        set((state) => ({
+          attachedFiles: typeof files === 'function' ? files(state.attachedFiles) : files
+        })),
+      isFastMode: false,
+      setIsFastMode: (isFastMode) => set(() => ({ isFastMode })),
+      isWebSearch: false,
+      setIsWebSearch: (isWebSearch) => set(() => ({ isWebSearch })),
+      isImageMode: false,
+      setIsImageMode: (isImageMode) => set(() => ({ isImageMode })),
+      isHumanizer: false,
+      setIsHumanizer: (val) => set(() => ({ isHumanizer: val })),
+      isPromptEnhancer: false,
+      setIsPromptEnhancer: (val) => set(() => ({ isPromptEnhancer: val })),
+      isGrammarChecker: false,
+      setIsGrammarChecker: (val) => set(() => ({ isGrammarChecker: val })),
+      isReasoning: false,
+      setIsReasoning: (val) => set(() => ({ isReasoning: val })),
+      isMem0: true,
+      setIsMem0: (val) => set(() => ({ isMem0: val })),
+      isOpenInterpreter: false,
+      setIsOpenInterpreter: (isOpenInterpreter) => set(() => ({ isOpenInterpreter })),
+      isMobileSidebarOpen: false,
+      setIsMobileSidebarOpen: (isOpen) => set(() => ({ isMobileSidebarOpen: isOpen })),
+      isRag: false,
+      setIsRag: (val) => set(() => ({ isRag: val })),
+      isCouncilMode: false,
+      setIsCouncilMode: (val) => set(() => ({ isCouncilMode: val })),
+      councilMembers: [
+        { roleId: "contrarian", model: "" },
+        { roleId: "principle", model: "" },
+        { roleId: "opportunity", model: "" },
+        { roleId: "outside", model: "" },
+        { roleId: "implementer", model: "" }
+      ],
+      setCouncilMembers: (val) => set(() => ({ councilMembers: val })),
+      judgeModel: null,
+      setJudgeModel: (val) => set(() => ({ judgeModel: val }))
+    }),
+    {
+      name: 'endpoint-storage',
+      storage: createJSONStorage(() => localStorage),
+      partialize: (state) => ({
+        selectedEndpoint: state.selectedEndpoint
+      }),
+      onRehydrateStorage: () => (state) => {
+        state?.setHydrated?.()
+      }
+    }
+  )
+)

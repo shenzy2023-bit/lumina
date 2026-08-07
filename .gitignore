@@ -1,0 +1,79 @@
+# =============================================
+# Lumina Local AI Assistant — .gitignore (Root)
+# =============================================
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+*.egg
+*.egg-info/
+dist/
+build/
+.eggs/
+.Python
+
+# --- Virtual Environments ---
+.venv/
+venv/
+ENV/
+env/
+
+# --- Sensitive Configuration — API KEYS NEVER IN GIT ---
+settings.json
+.env
+.env.local
+.env.*.local
+*.secret
+
+# --- Logs ---
+*.log
+app.log
+logs/
+
+# --- Sessions / Database ---
+sessions.json
+sessions.db
+*.db
+*.sqlite3
+
+# --- Vector DB / Memory ---
+mem0_db/
+mem0_db_copy/
+test_qdrant_db*/
+qdrant_storage/
+rag_vectorstore/
+
+# --- Model Files ---
+*.gguf
+*.bin
+*.safetensors
+*.pt
+
+# --- Chrome Agent Profile ---
+agent_chrome_profile/
+
+# --- Scratch / Temp ---
+scratch/
+*.bak
+*.tmp
+transcript_os.txt
+
+# --- Node ---
+frontend/node_modules/
+frontend/.next/
+frontend/.env
+frontend/.env.local
+frontend/tsconfig.tsbuildinfo
+
+# --- IDE ---
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# --- OS ---
+.DS_Store
+Thumbs.db
+desktop.ini

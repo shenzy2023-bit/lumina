@@ -1,0 +1,969 @@
+<!DOCTYPE html>
+<html class="dark" lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>AI Workspace</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<style type="text/tailwindcss">
+        @layer utilities {
+            .material-symbols-outlined {
+                font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+            }
+            .material-symbols-filled {
+                font-family: 'Material Symbols Outlined';
+                font-weight: normal;
+                font-style: normal;
+                font-size: 24px;
+                line-height: 1;
+                letter-spacing: normal;
+                text-transform: none;
+                display: inline-block;
+                white-space: nowrap;
+                word-wrap: normal;
+                direction: ltr;
+                font-feature-settings: 'liga';
+                -webkit-font-smoothing: antialiased;
+                font-variation-settings: 'FILL' 1, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+            }
+        }
+    </style>
+<script id="tailwind-config">tailwind.config = {darkMode: "class", theme: {extend: {colors: {"on-surface": "#e1e2ea", "error-container": "#93000a", "on-tertiary-fixed-variant": "#83251a", "secondary-fixed": "#d8e2ff", tertiary: "#ffb4a8", "on-primary": "#002e69", "surface-container-highest": "#32353b", "inverse-on-surface": "#2e3037", "surface-tint": "#adc6ff", "on-error-container": "#ffdad6", "surface-container-high": "#282a30", "surface-container-low": "#191b21", "on-secondary-container": "#a3b5de", background: "#111319", "secondary-fixed-dim": "#b5c6f0", "on-surface-variant": "#c2c6d4", "on-tertiary-fixed": "#410000", surface: "#111319", secondary: "#b5c6f0", "tertiary-container": "#933024", "primary-fixed": "#d8e2ff", "on-secondary-fixed-variant": "#35476a", outline: "#8c909d", "surface-container-lowest": "#0c0e14", "on-primary-fixed": "#001a41", "surface-bright": "#37393f", "surface-dim": "#111319", "on-background": "#e1e2ea", "on-primary-fixed-variant": "#004494", "surface-container": "#1d2025", "secondary-container": "#35476a", "inverse-primary": "#1d5cb7", primary: "#adc6ff", "primary-fixed-dim": "#adc6ff", "on-secondary-fixed": "#061b3c", error: "#ffb4ab", "surface-variant": "#32353b", "on-secondary": "#1e3052", "tertiary-fixed-dim": "#ffb4a8", "on-tertiary": "#640d06", "on-error": "#690005", "on-primary-container": "#acc6ff", "on-tertiary-container": "#ffb3a7", "outline-variant": "#424752", "tertiary-fixed": "#ffdad4", "inverse-surface": "#e1e2ea", "primary-container": "#004faa"}, borderRadius: {DEFAULT: "0.25rem", lg: "0.5rem", xl: "0.75rem", full: "9999px"}, spacing: {"sidebar-width": "260px", "stack-sm": "0.5rem", gutter: "1.5rem", "canvas-max-width": "800px", "stack-lg": "2rem", "stack-md": "1rem"}, fontFamily: {display: ["Inter"], "body-md": ["Inter"], "label-md": ["Inter"], "display-mobile": ["Inter"], "headline-md": ["Inter"], "body-lg": ["Inter"], "headline-sm": ["Inter"], headline: ["Inter"], body: ["Inter"], label: ["Inter"]}, fontSize: {display: ["36px", {lineHeight: "1.2", letterSpacing: "-0.02em", fontWeight: "600"}], "body-md": ["14px", {lineHeight: "1.5", fontWeight: "400"}], "label-md": ["12px", {lineHeight: "1", letterSpacing: "0.02em", fontWeight: "500"}], "display-mobile": ["28px", {lineHeight: "1.2", fontWeight: "600"}], "headline-md": ["24px", {lineHeight: "1.3", letterSpacing: "-0.01em", fontWeight: "600"}], "body-lg": ["16px", {lineHeight: "1.6", fontWeight: "400"}], "headline-sm": ["20px", {lineHeight: "1.4", fontWeight: "500"}]}}}};</script>
+</head>
+<body class="bg-surface text-on-surface font-body-md text-body-md overflow-hidden selection:bg-primary-container selection:text-on-primary-container">
+<!-- SideNavBar -->
+<aside class="fixed left-0 top-0 h-full w-sidebar-width bg-surface-container-lowest dark:bg-surface-container-lowest flex flex-col justify-between p-stack-md z-20 hidden md:flex border-r border-outline-variant/30">
+<div class="flex flex-col gap-stack-lg">
+<!-- Header Brand -->
+<div class="flex items-center gap-3 px-2 pt-2">
+<div class="w-8 h-8 rounded-md bg-primary flex items-center justify-center shrink-0">
+<span class="material-symbols-filled text-on-primary !text-[18px]">temp_preferences_custom</span>
+</div>
+<div class="flex flex-col">
+<span class="font-display text-[16px] leading-tight text-primary">Lumina Yerel Asistan</span>
+<span class="font-label-md text-label-md text-on-surface-variant">Sistem Durumu: Çevrimiçi</span>
+</div>
+</div>
+<!-- Navigation Links -->
+<nav class="flex flex-col gap-1 flex-1 overflow-hidden">
+    <a id="btn-new-chat" class="flex items-center gap-3 px-3 py-2 cursor-pointer active:scale-95 hover:bg-surface-container-low transition-colors rounded-r-md text-on-surface font-bold border-l-2 border-primary bg-surface-container-low/50 mb-3" href="#">
+        <span class="material-symbols-outlined !text-[20px]">add</span><span class="font-body-md text-body-md">Yeni Sohbet</span>
+    </a>
+    <div class="flex flex-col gap-1 px-3 flex-1 overflow-hidden">
+        <span class="text-[11px] font-label-md text-on-surface-variant/60 uppercase tracking-wider mb-2">Son Kullanılanlar</span>
+        <div id="chat-list" class="flex flex-col gap-0.5 overflow-y-auto scrollbar-hide pb-4">
+            <!-- Dinamik sohbet listesi buraya gelecek -->
+        </div>
+    </div>
+    <!-- Bottom Actions -->
+    <div class="mt-auto pt-4 border-t border-outline-variant/30 flex flex-col gap-1">
+        <button id="clear-cache-btn" class="flex items-center gap-3 px-3 py-2 rounded-md text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors">
+            <span class="material-symbols-outlined !text-[20px]">delete</span>
+            <span class="font-body-md text-body-md">Geçmişi Sil</span>
+        </button>
+        <button id="btn-settings" class="flex items-center gap-3 px-3 py-2 cursor-pointer active:scale-95 hover:bg-surface-container-low transition-colors rounded-md text-on-surface-variant w-full">
+            <span class="material-symbols-outlined !text-[20px]">settings</span>
+            <span class="font-body-md text-body-md">Ayarlar</span>
+        </button>
+    </div>
+</nav>
+</div>
+</aside>
+
+<!-- Main Content Wrapper -->
+<main class="flex-1 flex flex-col md:ml-sidebar-width h-screen relative w-full overflow-hidden">
+<!-- TopNavBar (Moved outside chat-view for persistence) -->
+<header class="docked full-width top-0 bg-surface dark:bg-surface text-primary font-headline-sm text-headline-sm flex justify-between items-center h-16 px-gutter pr-6 md:pr-10 z-10 sticky md:relative border-b border-outline-variant/20 md:border-none md:bg-surface/80 md:backdrop-blur-md">
+<!-- Mobile Menu Trigger & Brand (Visible only on mobile) -->
+<div class="flex md:hidden items-center gap-4">
+<button class="text-on-surface-variant hover:text-on-surface active:opacity-80 transition-opacity">
+<span class="material-symbols-outlined">menu</span>
+</button>
+<span class="font-display text-[18px] text-on-surface font-semibold">AI Assistant</span>
+</div>
+<!-- Navigation Links (Center/Left) -->
+<nav class="hidden md:flex items-center gap-6">
+<!-- Active Navigation -->
+<a id="nav-models" class="text-primary font-bold border-b-2 border-primary pb-1 active:opacity-80 hover:text-primary transition-opacity font-body-md text-body-md flex items-center gap-2 cursor-pointer">
+                    Models
+                    <span class="material-symbols-outlined !text-[16px]">keyboard_arrow_down</span>
+</a>
+<a id="nav-plugins" class="text-on-surface-variant active:opacity-80 hover:text-primary transition-opacity font-body-md text-body-md cursor-pointer">Plugins</a>
+</nav>
+<!-- Spacer for right alignment -->
+<div class="flex-1"></div>
+<!-- Trailing Actions -->
+<div class="flex items-center gap-4">
+    <button class="text-on-surface-variant hover:text-on-surface active:opacity-80 transition-opacity flex items-center justify-center">
+    <span class="material-symbols-outlined">notifications</span>
+    </button>
+    <button class="text-on-surface-variant hover:text-on-surface active:opacity-80 transition-opacity flex items-center justify-center hidden sm:flex">
+    <span class="material-symbols-outlined">share</span>
+    </button>
+    <button class="bg-surface-container-high hover:bg-surface-container-highest text-on-surface font-label-md text-label-md px-4 py-2 rounded-md transition-colors border border-outline-variant/50 flex items-center gap-2">
+    <span class="material-symbols-outlined !text-[16px]">bolt</span>
+                        Upgrade
+                    </button>
+    <!-- Mobile Avatar -->
+    <img alt="User avatar" class="w-8 h-8 rounded-full object-cover bg-surface-container-high md:hidden" src="https://lh3.googleusercontent.com/aida-public/AB6AXuAa_7zUgkBr5pusVvr2H--DjILebjjB-sGrGEi8b0yY1BwEBkISVDszOVYDlZWN1tmoEB8YI39S1pLXbKFC1N4wVUARa9jI808O555x-uwQv_BHQ20P0H7IHuDrwILr3VrRVtG5TXIX5yO4EGUWBoa9_1JzrY4rF7ng2ujBm524_0XTc9HwyKL-rWiETocummG4kVEFqp_E9oxNswmqLUzblAN8dZqCn6KPXA8M4tUFKD9R-qFbF2ez8Q"/>
+</div>
+</header>
+<div id="chat-view" class="flex-1 flex flex-col h-full relative">
+<!-- Chat Canvas (Scrollable) -->
+<div id="chat-container" class="flex-1 overflow-y-auto w-full flex flex-col items-center justify-center pt-8 px-4">
+    <!-- Empty State / Welcome -->
+    <div id="welcome-screen" class="max-w-canvas-max-width w-full flex flex-col items-center text-center animate-fade-in-up pb-10">
+        <div class="w-16 h-16 rounded-2xl bg-surface-container-high flex items-center justify-center mb-6 shadow-[0_4px_20px_rgba(0,0,0,0.12)] border border-outline-variant/30">
+            <span class="material-symbols-outlined text-primary !text-[32px]">temp_preferences_custom</span>
+        </div>
+        <h1 class="font-display text-display text-on-surface mb-3 md:hidden">How can I help you today?</h1>
+        <h1 class="font-display text-display text-on-surface mb-3 hidden md:block">How can I help you today?</h1>
+        <p class="font-body-lg text-body-lg text-on-surface-variant max-w-md mx-auto mb-10">
+            I'm ready to assist with writing, analysis, coding, or just brainstorming ideas.
+        </p>
+        <!-- Suggested Prompts Bento Grid -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 w-full max-w-2xl text-left">
+            <button class="prompt-btn group p-5 rounded-xl bg-inverse-on-surface/50 border border-outline-variant/30 hover:bg-surface-container-highest transition-all duration-300 flex flex-col gap-2 relative overflow-hidden backdrop-blur-sm" data-prompt="Outline the architecture for a scalable microservices backend.">
+                <div class="absolute inset-0 bg-gradient-to-br from-primary/5 to-transparent opacity-0 group-hover:opacity-100 transition-opacity"></div>
+                <span class="material-symbols-outlined text-primary mb-1">edit_document</span>
+                <span class="font-label-md text-label-md text-on-surface">Draft a technical brief</span>
+                <span class="font-body-md text-[13px] text-on-surface-variant line-clamp-2">Outline the architecture for a scalable microservices backend.</span>
+            </button>
+            <button class="prompt-btn group p-5 rounded-xl bg-inverse-on-surface/50 border border-outline-variant/30 hover:bg-surface-container-highest transition-all duration-300 flex flex-col gap-2 relative overflow-hidden backdrop-blur-sm" data-prompt="Find potential memory leaks and suggest optimizations.">
+                <div class="absolute inset-0 bg-gradient-to-br from-tertiary/5 to-transparent opacity-0 group-hover:opacity-100 transition-opacity"></div>
+                <span class="material-symbols-outlined text-tertiary mb-1">code_blocks</span>
+                <span class="font-label-md text-label-md text-on-surface">Review this Python code</span>
+                <span class="font-body-md text-[13px] text-on-surface-variant line-clamp-2">Find potential memory leaks and suggest optimizations.</span>
+            </button>
+            <button class="prompt-btn group p-5 rounded-xl bg-inverse-on-surface/50 border border-outline-variant/30 hover:bg-surface-container-highest transition-all duration-300 flex flex-col gap-2 relative overflow-hidden backdrop-blur-sm" data-prompt="Summarize the key trends from Q3 user acquisition metrics.">
+                <div class="absolute inset-0 bg-gradient-to-br from-secondary/5 to-transparent opacity-0 group-hover:opacity-100 transition-opacity"></div>
+                <span class="material-symbols-outlined text-secondary mb-1">analytics</span>
+                <span class="font-label-md text-label-md text-on-surface">Analyze marketing data</span>
+                <span class="font-body-md text-[13px] text-on-surface-variant line-clamp-2">Summarize the key trends from Q3 user acquisition metrics.</span>
+            </button>
+            <button class="prompt-btn group p-5 rounded-xl bg-inverse-on-surface/50 border border-outline-variant/30 hover:bg-surface-container-highest transition-all duration-300 flex flex-col gap-2 relative overflow-hidden backdrop-blur-sm" data-prompt="Generate 10 modern, abstract names for a fintech startup.">
+                <div class="absolute inset-0 bg-gradient-to-br from-primary-container/5 to-transparent opacity-0 group-hover:opacity-100 transition-opacity"></div>
+                <span class="material-symbols-outlined text-primary-container mb-1">lightbulb</span>
+                <span class="font-label-md text-label-md text-on-surface">Brainstorm names</span>
+                <span class="font-body-md text-[13px] text-on-surface-variant line-clamp-2">Generate 10 modern, abstract names for a fintech startup.</span>
+            </button>
+        </div>
+    </div>
+    
+    <!-- Messages Area -->
+    <div id="messages-area" class="max-w-canvas-max-width w-full flex flex-col gap-6 hidden">
+        <!-- Messages will be injected here via JS -->
+    </div>
+    
+    <div id="loading-indicator" class="max-w-canvas-max-width w-full hidden mt-6">
+        <div class="flex gap-4 p-4 rounded-xl items-start">
+            <div class="w-8 h-8 rounded-full bg-primary flex items-center justify-center shrink-0 mt-1">
+                <span class="material-symbols-filled text-on-primary !text-[16px]">smart_toy</span>
+            </div>
+            <div class="flex-1 space-y-2 mt-2">
+                <div class="h-4 bg-surface-container-high rounded animate-pulse w-3/4"></div>
+                <div class="h-4 bg-surface-container-high rounded animate-pulse w-1/2"></div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Spacer for Bottom Input Area to prevent overlaps -->
+    <div class="h-64 shrink-0 w-full"></div>
+</div>
+
+<!-- Bottom Input Area -->
+<div class="absolute bottom-0 left-0 w-full bg-gradient-to-t from-surface via-surface to-transparent pt-8 pb-6 px-4 md:px-8">
+<div class="max-w-canvas-max-width mx-auto w-full flex flex-col gap-3 relative">
+<!-- Quick Switch Model Selector -->
+<div class="flex items-center gap-2 self-start ml-2 mb-1">
+<span class="font-label-md text-[11px] text-on-surface-variant uppercase tracking-wider mr-1">Model</span>
+<select id="model-select" class="px-3 py-1.5 rounded-full bg-inverse-on-surface border border-outline-variant/50 text-on-surface font-label-md text-label-md flex items-center hover:bg-surface-container-highest transition-colors shadow-sm outline-none cursor-pointer">
+    <option value="" disabled selected>Modeller Yükleniyor...</option>
+</select>
+<button id="btn-fast" class="px-3 py-1.5 rounded-full bg-surface-container-lowest border border-transparent text-on-surface-variant font-label-md text-label-md flex items-center gap-1.5 hover:bg-surface-container-low transition-colors">
+<span class="material-symbols-outlined !text-[14px]">speed</span> Fast
+</button>
+<button id="btn-web-search" class="px-3 py-1.5 rounded-full bg-surface-container-lowest border border-transparent text-on-surface-variant font-label-md text-label-md flex items-center gap-1.5 hover:bg-surface-container-low transition-colors">
+<span class="material-symbols-outlined !text-[14px]">public</span> İnternette Ara
+</button>
+<button id="btn-image-mode" class="px-3 py-1.5 rounded-full bg-surface-container-lowest border border-transparent text-on-surface-variant font-label-md text-label-md flex items-center gap-1.5 hover:bg-surface-container-low transition-colors">
+<span class="material-symbols-outlined !text-[14px]">image</span> Görüntü Üret
+</button>
+</div>
+<!-- Input Field -->
+<div class="relative bg-surface rounded-xl border border-outline-variant shadow-[0_4px_20px_rgba(0,0,0,0.2)] flex flex-col transition-all focus-within:border-primary/50 focus-within:ring-2 focus-within:ring-primary/30">
+<textarea id="chat-input" class="w-full bg-transparent text-on-surface font-body-md text-body-md placeholder-on-surface-variant/50 border-none outline-none focus:outline-none focus:ring-0 resize-none min-h-[56px] max-h-[200px] rounded-xl py-[16px] pl-[16px] pr-[50px] overflow-y-auto scrollbar-hide" oninput="this.style.height = ''; this.style.height = this.scrollHeight + 'px'" placeholder="Message AI Assistant..." rows="1"></textarea>
+<!-- Formatting Actions (Bottom left inside input, visible on focus/content) -->
+<div class="px-3 pb-3 pt-1 flex items-center gap-2 opacity-50 hover:opacity-100 transition-opacity">
+<input type="file" id="file-input" style="display: none;" accept=".txt,.md,.py,.js,.html,.css,.json,.csv,.log" />
+<button id="attach-btn" class="w-8 h-8 rounded-lg flex items-center justify-center text-on-surface-variant hover:bg-surface-container-high transition-colors" title="Dosya Ekle">
+<span class="material-symbols-outlined !text-[20px]">attach_file</span>
+</button>
+<button id="mic-btn" class="w-8 h-8 rounded-lg flex items-center justify-center text-on-surface-variant hover:bg-surface-container-high transition-colors relative" title="Sesli Dikte">
+<span class="material-symbols-outlined !text-[20px]">mic</span>
+<span id="mic-indicator" class="absolute top-1 right-1 w-2 h-2 bg-error rounded-full animate-pulse hidden"></span>
+</button>
+</div>
+<!-- Send Button (Absolute right) -->
+<button id="send-btn" class="absolute right-3 bottom-3 w-10 h-10 rounded-lg bg-on-surface text-surface flex items-center justify-center hover:bg-on-surface-variant hover:scale-105 active:scale-95 transition-all shadow-sm">
+<span class="material-symbols-filled !text-[20px]">arrow_upward</span>
+</button>
+</div>
+<!-- Disclaimer -->
+<div class="text-center mt-2">
+<span class="font-body-md text-[11px] text-on-surface-variant/60">
+                        AI Assistant can make mistakes. Consider verifying important information.
+                    </span>
+</div>
+</div>
+</div>
+</div>
+<!-- End chat-view -->
+
+<!-- Plugins View -->
+<div id="plugins-view" class="flex-1 flex flex-col h-full w-full hidden overflow-y-auto p-4 md:p-8 animate-fade-in-up">
+    <div class="max-w-6xl w-full mx-auto flex flex-col gap-8 pt-4 pb-20">
+        <div class="flex flex-col gap-4 text-center items-center">
+            <h2 class="text-display-mobile md:text-display font-display text-on-surface">Eklentiler ve Yetenekler</h2>
+            <p class="font-body-lg text-body-lg text-on-surface-variant max-w-2xl">Yapay zeka asistanınıza yeni yetenekler ekleyin. İnternette arama yapmasını, görseller üretmesini veya yeni araçlar kullanmasını sağlayın.</p>
+        </div>
+        
+        <!-- Search and Filter -->
+        <div class="flex flex-col md:flex-row gap-4 items-center justify-between bg-surface-container-low p-2 rounded-2xl border border-outline-variant/30">
+            <div class="relative w-full md:max-w-md">
+                <span class="material-symbols-outlined absolute left-4 top-1/2 -translate-y-1/2 text-on-surface-variant">search</span>
+                <input type="text" id="plugins-search" placeholder="Eklenti ara..." class="w-full bg-transparent pl-12 pr-4 py-3 outline-none text-on-surface font-body-md placeholder-on-surface-variant/50">
+            </div>
+            <div class="flex items-center gap-2 overflow-x-auto w-full md:w-auto px-2 scrollbar-hide pb-2 md:pb-0">
+                <button class="whitespace-nowrap px-4 py-1.5 rounded-full bg-primary text-on-primary font-label-md transition-colors">Tümü</button>
+                <button class="whitespace-nowrap px-4 py-1.5 rounded-full bg-surface-container-highest text-on-surface hover:bg-surface-variant transition-colors font-label-md">Üretken</button>
+                <button class="whitespace-nowrap px-4 py-1.5 rounded-full bg-surface-container-highest text-on-surface hover:bg-surface-variant transition-colors font-label-md">Geliştirici</button>
+                <button class="whitespace-nowrap px-4 py-1.5 rounded-full bg-surface-container-highest text-on-surface hover:bg-surface-variant transition-colors font-label-md">Araçlar</button>
+            </div>
+        </div>
+        
+        <!-- Plugins Grid -->
+        <div id="plugins-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            <!-- Dynamic Plugins injected via JS -->
+        </div>
+    </div>
+</div>
+<!-- End plugins-view -->
+
+<!-- Settings View -->
+<div id="settings-view" class="flex-1 flex flex-col h-full w-full hidden overflow-y-auto p-4 md:p-8">
+    <div class="max-w-4xl w-full mx-auto flex flex-col gap-6 pt-4 pb-20">
+        <div class="flex items-center justify-between pb-4 border-b border-outline-variant/20">
+            <h2 class="text-display-mobile md:text-display font-display text-on-surface">Sistem Ayarları</h2>
+            <button id="btn-close-settings-view" class="px-4 py-2 rounded-lg bg-surface-container-high hover:bg-surface-container-highest text-on-surface-variant transition-colors flex items-center gap-2 font-label-md text-label-md">
+                <span class="material-symbols-outlined !text-[18px]">arrow_back</span>
+                Sohbete Dön
+            </button>
+        </div>
+        
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <!-- Genel Ayarlar -->
+            <div class="flex flex-col gap-5 p-6 rounded-2xl border border-outline-variant/30 bg-surface-container-lowest">
+                <h3 class="text-headline-sm font-headline-sm text-primary mb-2 flex items-center gap-2">
+                    <span class="material-symbols-outlined">settings_suggest</span> Yerel Model Ayarları
+                </h3>
+                
+                <div class="flex flex-col gap-2">
+                    <label class="text-label-md font-label-md text-on-surface-variant uppercase tracking-wider">Model Klasörü (Ollama/HF)</label>
+                    <input type="text" id="setting-models-dir" class="w-full bg-surface border border-outline-variant/40 rounded-lg px-4 py-2.5 text-on-surface font-body-md text-body-md focus:border-primary focus:ring-1 focus:ring-primary outline-none transition-all" placeholder="C:\ollama_models">
+                    <p class="text-[12px] text-on-surface-variant/70">Ollama/GGUF modellerinin bulunduğu ana dizin.</p>
+                </div>
+                
+                <div class="flex flex-col gap-2">
+                    <label class="text-label-md font-label-md text-on-surface-variant uppercase tracking-wider">AirLLM RAM Sınırı (GB)</label>
+                    <input type="number" step="0.1" id="setting-airllm-threshold" class="w-full bg-surface border border-outline-variant/40 rounded-lg px-4 py-2.5 text-on-surface font-body-md text-body-md focus:border-primary focus:ring-1 focus:ring-primary outline-none transition-all" placeholder="9.0">
+                    <p class="text-[12px] text-on-surface-variant/70">Bu boyutun (GB) üzerindeki HF modelleri parça parça (AirLLM) yüklenir.</p>
+                </div>
+            </div>
+
+            <!-- Bulut Modelleri -->
+            <div class="flex flex-col gap-5 p-6 rounded-2xl border border-outline-variant/30 bg-surface-container-lowest">
+                <h3 class="text-headline-sm font-headline-sm text-tertiary mb-2 flex items-center gap-2">
+                    <span class="material-symbols-outlined">cloud</span> Bulut API Anahtarları
+                </h3>
+                
+                <div class="flex flex-col gap-2">
+                    <label class="text-label-md font-label-md text-on-surface-variant uppercase tracking-wider">Gemini API Key</label>
+                    <input type="password" id="setting-gemini-key" class="w-full bg-surface border border-outline-variant/40 rounded-lg px-4 py-2.5 text-on-surface font-body-md text-body-md focus:border-primary focus:ring-1 focus:ring-primary outline-none transition-all" placeholder="AIzaSy...">
+                    <p class="text-[12px] text-on-surface-variant/70">Google Gemini modellerini kullanmak için gereklidir.</p>
+                </div>
+                
+                <div class="flex flex-col gap-2">
+                    <label class="text-label-md font-label-md text-on-surface-variant uppercase tracking-wider">Groq API Key</label>
+                    <input type="password" id="setting-groq-key" class="w-full bg-surface border border-outline-variant/40 rounded-lg px-4 py-2.5 text-on-surface font-body-md text-body-md focus:border-primary focus:ring-1 focus:ring-primary outline-none transition-all" placeholder="gsk_...">
+                    <p class="text-[12px] text-on-surface-variant/70">Groq bulutundaki hızlı Llama modellerini kullanmak için gereklidir.</p>
+                </div>
+            </div>
+        </div>
+        
+        <div class="flex justify-end pt-4">
+            <button id="btn-save-settings-view" class="px-6 py-3 rounded-xl bg-primary hover:bg-primary/90 text-on-primary font-label-lg transition-colors shadow-sm flex items-center gap-2">
+                <span class="material-symbols-outlined !text-[20px]">save</span> Ayarları Kaydet
+            </button>
+        </div>
+
+        <!-- Sistem Logları -->
+        <div class="flex flex-col gap-4 p-6 rounded-2xl border border-outline-variant/30 bg-surface-container-lowest mt-4">
+            <div class="flex items-center justify-between">
+                <h3 class="text-headline-sm font-headline-sm text-secondary flex items-center gap-2">
+                    <span class="material-symbols-outlined">terminal</span> Sistem Logları
+                </h3>
+                <button id="btn-refresh-logs" class="p-2 rounded-lg bg-surface hover:bg-surface-container-high text-on-surface-variant transition-colors flex items-center justify-center">
+                    <span class="material-symbols-outlined !text-[18px]">refresh</span>
+                </button>
+            </div>
+            <div class="relative bg-surface rounded-xl border border-outline-variant/50 p-4 font-mono text-[13px] text-on-surface-variant overflow-x-auto h-64 overflow-y-auto">
+                <pre id="system-logs-container">Loglar yükleniyor...</pre>
+            </div>
+        </div>
+    </div>
+</div>
+</main>
+<style>
+        /* Custom scrollbar hiding utility for textarea */
+        .scrollbar-hide::-webkit-scrollbar {
+            display: none;
+        }
+        .scrollbar-hide {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+        
+        /* Simple entry animation */
+        @keyframes fadeInUp {
+            from {
+                opacity: 0;
+                transform: translateY(10px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+        .animate-fade-in-up {
+            animation: fadeInUp 0.6s ease-out forwards;
+        }
+        .message-content pre { background: #1e2020; padding: 1rem; border-radius: 0.5rem; overflow-x: auto; margin-top: 0.5rem; margin-bottom: 0.5rem; border: 1px solid #424752; }
+        .message-content code { font-family: monospace; }
+        .message-content p { margin-bottom: 0.75rem; }
+</style>
+
+<!-- (Removed old settings modal) -->
+
+<script>
+    let chatSessions = [];
+    let currentSessionId = null;
+    let chatHistory = [];
+    const STORAGE_KEY = "lumina_chat_sessions";
+
+    const chatContainer = document.getElementById("chat-container");
+    const messagesArea = document.getElementById("messages-area");
+    const welcomeScreen = document.getElementById("welcome-screen");
+    const chatInput = document.getElementById("chat-input");
+    const sendBtn = document.getElementById("send-btn");
+    const modelSelect = document.getElementById("model-select");
+    const btnFast = document.getElementById("btn-fast");
+    let isFastMode = false;
+    const loadingIndicator = document.getElementById("loading-indicator");
+    const chatListDiv = document.getElementById("chat-list");
+
+    btnFast.addEventListener("click", () => {
+        isFastMode = !isFastMode;
+        if (isFastMode) {
+            btnFast.classList.remove("bg-surface-container-lowest", "text-on-surface-variant", "border-transparent");
+            btnFast.classList.add("bg-primary/20", "text-primary", "border-primary/30");
+        } else {
+            btnFast.classList.add("bg-surface-container-lowest", "text-on-surface-variant", "border-transparent");
+            btnFast.classList.remove("bg-primary/20", "text-primary", "border-primary/30");
+        }
+    });
+
+    const btnWebSearch = document.getElementById("btn-web-search");
+    let isWebSearchMode = false;
+    
+    btnWebSearch.addEventListener("click", () => {
+        isWebSearchMode = !isWebSearchMode;
+        if (isWebSearchMode) {
+            btnWebSearch.classList.remove("bg-surface-container-lowest", "text-on-surface-variant", "border-transparent");
+            btnWebSearch.classList.add("bg-primary/20", "text-primary", "border-primary/30");
+        } else {
+            btnWebSearch.classList.add("bg-surface-container-lowest", "text-on-surface-variant", "border-transparent");
+            btnWebSearch.classList.remove("bg-primary/20", "text-primary", "border-primary/30");
+        }
+    });
+
+    const btnImageMode = document.getElementById("btn-image-mode");
+    let isImageMode = false;
+    
+    btnImageMode.addEventListener("click", () => {
+        isImageMode = !isImageMode;
+        if (isImageMode) {
+            btnImageMode.classList.remove("bg-surface-container-lowest", "text-on-surface-variant", "border-transparent");
+            btnImageMode.classList.add("bg-primary/20", "text-primary", "border-primary/30");
+        } else {
+            btnImageMode.classList.add("bg-surface-container-lowest", "text-on-surface-variant", "border-transparent");
+            btnImageMode.classList.remove("bg-primary/20", "text-primary", "border-primary/30");
+        }
+    });
+
+    // Load history from local storage
+    function loadHistory() {
+        const saved = localStorage.getItem(STORAGE_KEY);
+        if (saved) {
+            chatSessions = JSON.parse(saved);
+        }
+        renderChatList();
+        
+        // Eğer seçili bir sohbet yoksa ve geçmiş varsa, yenisini başlat
+        if (chatSessions.length > 0) {
+            startNewChat(); // Yeni sohbet ekranı ile başla (veya en sonuncuyu yükle)
+        }
+    }
+
+    // Save history to local storage
+    function saveHistory() {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(chatSessions));
+    }
+
+    function renderChatList() {
+        chatListDiv.innerHTML = "";
+        // Sort by id descending (newest first)
+        const sorted = [...chatSessions].sort((a,b) => b.id - a.id);
+        
+        sorted.forEach(session => {
+            const a = document.createElement("a");
+            if (session.id === currentSessionId) {
+                a.className = "px-3 py-2 rounded-md bg-surface-container-high text-on-surface font-semibold text-body-md transition-colors cursor-pointer truncate";
+            } else {
+                a.className = "px-3 py-2 rounded-md text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface text-body-md transition-colors cursor-pointer truncate";
+            }
+            a.textContent = session.title || "Yeni Sohbet";
+            a.title = session.title || "Yeni Sohbet";
+            a.onclick = (e) => {
+                e.preventDefault();
+                loadSession(session.id);
+            };
+            chatListDiv.appendChild(a);
+        });
+    }
+
+    function loadSession(id) {
+        currentSessionId = id;
+        const session = chatSessions.find(s => s.id === id);
+        if (session) {
+            chatHistory = [...session.messages];
+            welcomeScreen.classList.add("hidden");
+            messagesArea.classList.remove("hidden");
+            chatContainer.classList.remove("justify-center");
+            renderAllMessages();
+        }
+        renderChatList();
+    }
+
+    function startNewChat() {
+        currentSessionId = null;
+        chatHistory = [];
+        messagesArea.innerHTML = "";
+        messagesArea.classList.add("hidden");
+        welcomeScreen.classList.remove("hidden");
+        chatContainer.classList.add("justify-center");
+        renderChatList();
+    }
+
+    // Escape basic HTML
+    function escapeHtml(unsafe) {
+        return unsafe.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#039;");
+    }
+    
+    // Very basic markdown formatting for display
+    function formatMessage(text) {
+        let formatted = escapeHtml(text);
+        
+        // Görüntü (Image) markdown tag'lerini yakala ve img etiketine çevir
+        // Örnek format: ![Resim](https://image.pollinations.ai/prompt/cat?width=1024...)
+        formatted = formatted.replace(/!\[([^\]]*)\]\(([^)]+)\)/g, '<div class="mt-4 mb-2"><img src="$2" alt="$1" class="rounded-xl shadow-lg border border-outline-variant/30 max-w-full h-auto" onerror="this.onerror=null; this.src=\'\'; this.alt=\'Görsel yüklenemedi.\';"/></div>');
+        
+        formatted = formatted.replace(/```([\s\S]*?)```/g, '<pre><code>$1</code></pre>');
+        formatted = formatted.replace(/`([^`]+)`/g, '<code class="bg-surface-container-high px-1 rounded text-primary">$1</code>');
+        formatted = formatted.replace(/\n/g, '<br/>');
+        return formatted;
+    }
+
+    // Add a message to the UI
+    function appendMessageUI(role, content) {
+        const div = document.createElement("div");
+        div.className = "flex gap-4 p-4 rounded-xl " + (role === 'user' ? "bg-surface-container-lowest border border-outline-variant/20 self-end max-w-[85%]" : "bg-transparent items-start w-full");
+        
+        let iconHtml = '';
+        if (role === 'assistant') {
+            iconHtml = `
+            <div class="w-8 h-8 rounded-full bg-primary flex items-center justify-center shrink-0 mt-1">
+                <span class="material-symbols-filled text-on-primary !text-[16px]">smart_toy</span>
+            </div>`;
+        }
+
+        div.innerHTML = `
+            ${iconHtml}
+            <div class="flex-1 message-content text-[15px] leading-relaxed break-words">
+                ${formatMessage(content)}
+            </div>
+        `;
+        messagesArea.appendChild(div);
+        setTimeout(() => {
+            chatContainer.scrollTo({ top: chatContainer.scrollHeight, behavior: 'smooth' });
+        }, 50);
+    }
+
+    function renderAllMessages() {
+        messagesArea.innerHTML = "";
+        chatHistory.forEach(msg => appendMessageUI(msg.role, msg.content));
+    }
+
+    // Fetch available models
+    async function fetchModels() {
+        try {
+            const res = await fetch("/api/models");
+            const data = await res.json();
+            modelSelect.innerHTML = "";
+            if (data.models && data.models.length > 0) {
+                data.models.forEach(m => {
+                    const opt = document.createElement("option");
+                    opt.value = m.name;
+                    opt.textContent = `${m.name} (${m.size_gb.toFixed(1)} GB) [${m.engine_display || "HF"}]`;
+                    modelSelect.appendChild(opt);
+                });
+            } else {
+                modelSelect.innerHTML = '<option value="" disabled selected>Model bulunamadı</option>';
+            }
+        } catch (e) {
+            console.error("Modeller yüklenemedi", e);
+            modelSelect.innerHTML = '<option value="" disabled selected>Sunucuya bağlanılamadı</option>';
+        }
+    }
+    
+    async function generateTitleForSession(id, promptText, modelName) {
+        try {
+            const res = await fetch("/api/title", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ model_name: modelName, prompt: promptText })
+            });
+            if(res.ok) {
+                const data = await res.json();
+                const session = chatSessions.find(s => s.id === id);
+                if(session) {
+                    session.title = data.title;
+                    saveHistory();
+                    renderChatList();
+                }
+            }
+        } catch (e) {
+            console.error("Başlık üretilemedi:", e);
+        }
+    }
+
+    // Send chat request
+    async function sendMessage(text) {
+        if (!text.trim()) return;
+        const modelName = modelSelect.value;
+        if (!modelName) {
+            alert("Lütfen bir model seçin.");
+            return;
+        }
+
+        // Hide welcome, show messages
+        welcomeScreen.classList.add("hidden");
+        messagesArea.classList.remove("hidden");
+        chatContainer.classList.remove("justify-center");
+        
+        let isNewSession = false;
+        
+        // Yeni bir sohbet oluştur
+        if (!currentSessionId) {
+            currentSessionId = Date.now();
+            isNewSession = true;
+            const newSession = {
+                id: currentSessionId,
+                title: "Yeni Sohbet",
+                messages: []
+            };
+            chatSessions.push(newSession);
+        }
+        
+        const session = chatSessions.find(s => s.id === currentSessionId);
+
+        // Add user message
+        chatHistory.push({role: "user", content: text});
+        session.messages = [...chatHistory]; // update session
+        saveHistory();
+        renderChatList();
+        appendMessageUI("user", text);
+        chatInput.value = "";
+        chatInput.style.height = '';
+        
+        // Show loading
+        loadingIndicator.classList.remove("hidden");
+        chatContainer.scrollTo({ top: chatContainer.scrollHeight, behavior: 'smooth' });
+        
+        // Yeni sohbetse veya başlık henüz üretilememişse başlık üretmeyi arka planda başlat
+        if (isNewSession || session.title === "Yeni Sohbet") {
+            generateTitleForSession(currentSessionId, text, modelName);
+        }
+
+        try {
+            const payload = {
+                model_name: modelName,
+                messages: chatHistory,
+                max_tokens: 512,
+                fast_mode: isFastMode,
+                web_search: isWebSearchMode,
+                image_mode: isImageMode
+            };
+
+            const res = await fetch("/api/chat", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(payload)
+            });
+            const data = await res.json();
+            
+            if (res.ok) {
+                chatHistory.push({role: "assistant", content: data.response});
+                session.messages = [...chatHistory]; // update session
+                saveHistory();
+                appendMessageUI("assistant", data.response);
+            } else {
+                alert("Hata: " + (data.detail || "Bilinmeyen hata"));
+                chatHistory.pop(); // Revert user message on error
+                session.messages = [...chatHistory];
+                saveHistory();
+                renderAllMessages();
+            }
+        } catch (e) {
+            alert("Sunucuya bağlanılamadı.");
+            chatHistory.pop();
+            session.messages = [...chatHistory];
+            saveHistory();
+            renderAllMessages();
+        } finally {
+            loadingIndicator.classList.add("hidden");
+        }
+    }
+
+    // Event Listeners
+    sendBtn.addEventListener("click", () => sendMessage(chatInput.value));
+    
+    chatInput.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" && !e.shiftKey) {
+            e.preventDefault();
+            sendMessage(chatInput.value);
+        }
+    });
+
+    // File Attachment Logic
+    const attachBtn = document.getElementById("attach-btn");
+    const fileInput = document.getElementById("file-input");
+
+    if (attachBtn && fileInput) {
+        attachBtn.addEventListener("click", () => {
+            fileInput.click();
+        });
+
+        fileInput.addEventListener("change", (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            // Optional: Limit size to 1MB to prevent browser freezing
+            if (file.size > 1024 * 1024) {
+                alert("Dosya boyutu çok büyük (Maks 1MB desteklenir).");
+                fileInput.value = "";
+                return;
+            }
+
+            const reader = new FileReader();
+            reader.onload = (event) => {
+                const content = event.target.result;
+                const fileText = `\n\n--- ${file.name} Dosya İçeriği ---\n${content}\n-----------------------------------\n`;
+                
+                chatInput.value = chatInput.value + fileText;
+                // Trigger auto-resize
+                chatInput.style.height = '';
+                chatInput.style.height = Math.min(chatInput.scrollHeight, 200) + 'px';
+                chatInput.focus();
+                
+                // Reset input so the same file can be selected again
+                fileInput.value = "";
+            };
+            
+            reader.onerror = () => {
+                alert("Dosya okunamadı. Yalnızca metin içerikli dosyalar desteklenmektedir.");
+                fileInput.value = "";
+            };
+            
+            reader.readAsText(file);
+        });
+    }
+    
+    // Voice Dictation Logic
+    const micBtn = document.getElementById("mic-btn");
+    const micIndicator = document.getElementById("mic-indicator");
+    let recognition = null;
+    let isRecording = false;
+
+    if (micBtn) {
+        // Check browser support
+        const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+        if (SpeechRecognition) {
+            recognition = new SpeechRecognition();
+            recognition.continuous = false;
+            recognition.interimResults = false;
+            recognition.lang = 'tr-TR';
+
+            recognition.onstart = () => {
+                micIndicator.classList.remove("hidden");
+                micBtn.classList.add("text-error");
+            };
+
+            recognition.onresult = (event) => {
+                const transcript = event.results[0][0].transcript;
+                const space = chatInput.value.length > 0 && !chatInput.value.endsWith(' ') ? ' ' : '';
+                chatInput.value = chatInput.value + space + transcript;
+                
+                // Trigger auto-resize
+                chatInput.style.height = '';
+                chatInput.style.height = Math.min(chatInput.scrollHeight, 200) + 'px';
+                chatInput.focus();
+            };
+
+            recognition.onerror = (event) => {
+                console.error("Speech recognition error:", event.error);
+                if (event.error === 'not-allowed') {
+                    alert("Mikrofon izni reddedildi. Lütfen tarayıcı ayarlarından izin verin.");
+                }
+                isRecording = false;
+                micIndicator.classList.add("hidden");
+                micBtn.classList.remove("text-error");
+            };
+
+            recognition.onend = () => {
+                isRecording = false;
+                micIndicator.classList.add("hidden");
+                micBtn.classList.remove("text-error");
+            };
+
+            micBtn.addEventListener("click", () => {
+                if (isRecording) {
+                    isRecording = false;
+                    recognition.stop(); // Stop gracefully to get final result
+                    micIndicator.classList.add("hidden");
+                    micBtn.classList.remove("text-error");
+                } else {
+                    isRecording = true;
+                    try {
+                        recognition.start();
+                    } catch (e) {
+                        console.error(e);
+                        isRecording = false;
+                    }
+                }
+            });
+        } else {
+            micBtn.addEventListener("click", () => {
+                alert("Tarayıcınız sesli dikte özelliğini desteklemiyor. Google Chrome, Edge veya Safari kullanmayı deneyin.");
+            });
+        }
+    }
+
+    document.querySelectorAll(".prompt-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+            const text = btn.getAttribute("data-prompt");
+            sendMessage(text);
+        });
+    });
+
+    document.getElementById("btn-new-chat").addEventListener("click", (e) => {
+        e.preventDefault();
+        startNewChat();
+    });
+    
+    document.getElementById("clear-cache-btn").addEventListener("click", (e) => {
+        e.preventDefault();
+        if(confirm("Tüm sohbet geçmişi silinecek. Emin misiniz?")) {
+            chatSessions = [];
+            currentSessionId = null;
+            chatHistory = [];
+            saveHistory();
+            startNewChat();
+        }
+    });
+
+    // Settings View Logic
+    const chatView = document.getElementById("chat-view");
+    const settingsView = document.getElementById("settings-view");
+    const modelsDirInput = document.getElementById("setting-models-dir");
+    const airllmThresholdInput = document.getElementById("setting-airllm-threshold");
+    const geminiKeyInput = document.getElementById("setting-gemini-key");
+    const groqKeyInput = document.getElementById("setting-groq-key");
+    const logsContainer = document.getElementById("system-logs-container");
+    
+    // View Routing (Models vs Plugins)
+    const navModels = document.getElementById("nav-models");
+    const navPlugins = document.getElementById("nav-plugins");
+    const pluginsView = document.getElementById("plugins-view");
+    
+    // Dummy Plugins Data
+    const pluginsData = [
+        { id: "web-search", name: "İnternette Ara", icon: "public", color: "text-blue-400", desc: "Asistanınızın güncel bilgilere erişmesi için DuckDuckGo üzerinden internet araması yapar.", category: "Araçlar", enabled: true },
+        { id: "image-gen", name: "Görüntü Üret (Image Mode)", icon: "image", color: "text-purple-400", desc: "Metinsel tariflerden yüksek kaliteli yapay zeka görselleri üretir.", category: "Üretken", enabled: true },
+        { id: "fast-mode", name: "Fast Mode", icon: "speed", color: "text-green-400", desc: "Daha küçük ve hızlı modeller kullanarak gecikmeyi (latency) en aza indirir.", category: "Araçlar", enabled: true },
+        { id: "code-interpreter", name: "Code Interpreter", icon: "terminal", color: "text-orange-400", desc: "Yazılan Python veya JS kodlarını güvenli bir alanda (sandbox) çalıştırıp çıktılarını gösterir.", category: "Geliştirici", enabled: false },
+        { id: "pdf-reader", name: "PDF ve Belge Okuyucu", icon: "picture_as_pdf", color: "text-red-400", desc: "Yüklediğiniz PDF ve Word (DOCX) belgelerini otomatik okuyup özetler.", category: "Araçlar", enabled: false },
+        { id: "memory", name: "Uzun Süreli Hafıza", icon: "memory", color: "text-teal-400", desc: "Sizin hakkınızdaki önemli bilgileri öğrenir ve sohbetler arası hatırlar.", category: "Üretken", enabled: false }
+    ];
+
+    function renderPlugins() {
+        const grid = document.getElementById("plugins-grid");
+        if (!grid) return;
+        
+        grid.innerHTML = pluginsData.map(p => `
+            <div class="group flex flex-col p-6 rounded-2xl bg-surface/50 backdrop-blur-md border border-outline-variant/30 hover:border-primary/50 transition-all hover:shadow-[0_8px_30px_rgba(0,0,0,0.12)]">
+                <div class="flex justify-between items-start mb-4">
+                    <div class="w-12 h-12 rounded-xl bg-surface-container-high flex items-center justify-center shrink-0">
+                        <span class="material-symbols-outlined !text-[24px] ${p.color}">${p.icon}</span>
+                    </div>
+                    <label class="relative inline-flex items-center cursor-pointer">
+                      <input type="checkbox" class="sr-only peer" ${p.enabled ? 'checked' : ''}>
+                      <div class="w-11 h-6 bg-surface-container-highest peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-primary"></div>
+                    </label>
+                </div>
+                <h3 class="font-headline-sm text-headline-sm text-on-surface mb-2">${p.name}</h3>
+                <p class="font-body-md text-body-md text-on-surface-variant flex-1">${p.desc}</p>
+                <div class="mt-4 pt-4 border-t border-outline-variant/20 flex justify-between items-center">
+                    <span class="text-[11px] uppercase tracking-wider text-on-surface-variant/70 font-label-md">${p.category}</span>
+                    <button class="text-primary font-label-md text-label-md hover:underline">Ayarlar</button>
+                </div>
+            </div>
+        `).join("");
+    }
+
+    if (navModels && navPlugins) {
+        navModels.addEventListener("click", (e) => {
+            e.preventDefault();
+            pluginsView.classList.add("hidden");
+            chatView.classList.remove("hidden");
+            settingsView.classList.add("hidden");
+            
+            navModels.classList.add("text-primary", "font-bold", "border-b-2", "border-primary", "pb-1");
+            navModels.classList.remove("text-on-surface-variant");
+            navPlugins.classList.remove("text-primary", "font-bold", "border-b-2", "border-primary", "pb-1");
+            navPlugins.classList.add("text-on-surface-variant");
+        });
+
+        navPlugins.addEventListener("click", (e) => {
+            e.preventDefault();
+            chatView.classList.add("hidden");
+            settingsView.classList.add("hidden");
+            pluginsView.classList.remove("hidden");
+            
+            navPlugins.classList.add("text-primary", "font-bold", "border-b-2", "border-primary", "pb-1");
+            navPlugins.classList.remove("text-on-surface-variant");
+            navModels.classList.remove("text-primary", "font-bold", "border-b-2", "border-primary", "pb-1");
+            navModels.classList.add("text-on-surface-variant");
+            
+            renderPlugins();
+        });
+    }
+
+    function fetchLogs() {
+        fetch("/api/logs")
+            .then(res => res.json())
+            .then(data => {
+                logsContainer.textContent = data.logs;
+                logsContainer.scrollTop = logsContainer.scrollHeight;
+            })
+            .catch(e => console.error("Loglar okunamadı", e));
+    }
+
+    function openSettings() {
+        chatView.classList.add("hidden");
+        if (pluginsView) pluginsView.classList.add("hidden");
+        settingsView.classList.remove("hidden");
+        
+        // Fetch current settings
+        fetch("/api/settings")
+            .then(res => res.json())
+            .then(data => {
+                modelsDirInput.value = data.models_dir || "";
+                airllmThresholdInput.value = data.airllm_threshold || 9.0;
+                geminiKeyInput.value = data.gemini_api_key || "";
+                groqKeyInput.value = data.groq_api_key || "";
+            }).catch(e => console.error("Ayarlar yüklenemedi", e));
+            
+        fetchLogs();
+    }
+
+    function closeSettings() {
+        settingsView.classList.add("hidden");
+        chatView.classList.remove("hidden");
+        
+        // Tab menüsünü varsayılan olarak (Models) güncelleyelim
+        if (navModels && navPlugins) {
+            navModels.classList.add("text-primary", "font-bold", "border-b-2", "border-primary", "pb-1");
+            navModels.classList.remove("text-on-surface-variant");
+            navPlugins.classList.remove("text-primary", "font-bold", "border-b-2", "border-primary", "pb-1");
+            navPlugins.classList.add("text-on-surface-variant");
+        }
+    }
+
+    document.getElementById("btn-settings").addEventListener("click", openSettings);
+    document.getElementById("btn-close-settings-view").addEventListener("click", closeSettings);
+    document.getElementById("btn-refresh-logs").addEventListener("click", fetchLogs);
+    
+    document.getElementById("btn-save-settings-view").addEventListener("click", async () => {
+        const payload = {
+            models_dir: modelsDirInput.value,
+            airllm_threshold: parseFloat(airllmThresholdInput.value),
+            gemini_api_key: geminiKeyInput.value,
+            groq_api_key: groqKeyInput.value
+        };
+        const btn = document.getElementById("btn-save-settings-view");
+        const originalText = btn.innerHTML;
+        btn.innerHTML = `<span class="material-symbols-outlined !text-[20px] animate-spin">refresh</span> Kaydediliyor...`;
+        btn.disabled = true;
+        
+        try {
+            const res = await fetch("/api/settings", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(payload)
+            });
+            if(res.ok) {
+                alert("Ayarlar başarıyla kaydedildi.");
+                fetchModels(); // Update models list
+            } else {
+                alert("Ayarlar kaydedilirken hata oluştu.");
+            }
+        } catch (e) {
+            alert("Sunucuya bağlanılamadı.");
+        } finally {
+            btn.innerHTML = originalText;
+            btn.disabled = false;
+        }
+    });
+
+    // Init
+    fetchModels();
+    loadHistory();
+</script>
+</body>
+</html>

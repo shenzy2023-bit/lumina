@@ -1,0 +1,66 @@
+{
+  "Bilgisayarı yeniden başlat.": {
+    "goal": "Bilgisayarı yeniden başlat.",
+    "actions": [
+      "Adım 26: press (win)",
+      "Adım 27: type (shutdown /r /t ...)",
+      "Adım 28: press (enter) (UYARI: Ekran değişmedi! Sayaç: 1)",
+      "Adım 29: click (X=372, Y=974) (UYARI: Ekran değişmedi! Sayaç: 2)",
+      "Adım 30: press (win)",
+      "Adım 31: type (shutdown /r /t ...)",
+      "Adım 32: press (enter)",
+      "Adım 33: Alt görev bitti."
+    ],
+    "success_rate": 1.0
+  },
+  "Bilgisayarda yeni bir metin dosyası oluştur": {
+    "goal": "Bilgisayarda yeni bir metin dosyası oluştur",
+    "actions": [
+      "Adım 3: right_click (X=300, Y=300) (UYARI: Ekran değişmedi! Sayaç: 2)",
+      "Adım 4: right_click (X=700, Y=400)",
+      "Adım 5: right_click (X=800, Y=800)",
+      "Adım 6: Alt görev bitti. (UYARI: Ekran değişmedi! Sayaç: 1)",
+      "Adım 7: click (X=660, Y=335) (UYARI: Ekran değişmedi! Sayaç: 2)",
+      "Adım 8: click (X=665, Y=335)",
+      "Adım 9: click (X=765, Y=425) (UYARI: Ekran değişmedi! Sayaç: 1)",
+      "Adım 10: click (X=765, Y=425)"
+    ],
+    "success_rate": 1.0
+  },
+  "Sonraki tuşuna bas": {
+    "goal": "Sonraki tuşuna bas",
+    "actions": [
+      "Adım 15: wait (5 sn)",
+      "Adım 16: wait (5 sn)",
+      "Adım 17: wait (5 sn)",
+      "Adım 18: wait (5 sn)",
+      "Adım 19: wait (5 sn)",
+      "Adım 20: wait (5 sn)",
+      "Adım 21: click (X=585, Y=668)"
+    ],
+    "success_rate": 1.0
+  },
+  "Web tarayıcısını açmak ve Google ana sayfasına gitmek.": {
+    "goal": "Web tarayıcısını açmak ve Google ana sayfasına gitmek.",
+    "actions": [
+      "Adım 25: click (X=427, Y=978)",
+      "Adım 26: double_click (X=398, Y=258)",
+      "Adım 27: Alt görev bitti.",
+      "Adım 28: type (google.com...)",
+      "Adım 29: press (enter)"
+    ],
+    "success_rate": 1.0
+  },
+  "Visual studio code şu anda görev çubuğunda açık uygulumayı kullamayı öğren ": {
+    "goal": "Visual studio code şu anda görev çubuğunda açık uygulumayı kullamayı öğren ",
+    "actions": [
+      "Adım 42: press (enter)",
+      "Adım 43: Alt görev bitti. (UYARI: Ekran değişmedi! Sayaç: 1)",
+      "Adım 44: click (X=643, Y=974)",
+      "Adım 45: click (X=709, Y=730)",
+      "Adım 46: click (X=453, Y=427)",
+      "Adım 47: click (X=348, Y=427)"
+    ],
+    "success_rate": 1.0
+  }
+}

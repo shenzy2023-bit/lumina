@@ -1,0 +1,62 @@
+name: 🐍 Backend CI
+
+on:
+  push:
+    branches: [main, develop]
+    paths:
+      - '**.py'
+      - 'requirements*.txt'
+      - '.github/workflows/backend-ci.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - '**.py'
+      - 'requirements*.txt'
+
+jobs:
+  lint-and-check:
+    name: Lint & Type Check
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: 📥 Checkout
+        uses: actions/checkout@v4
+
+      - name: 🐍 Setup Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: 📦 Install lint tools
+        run: |
+          pip install ruff mypy pydantic fastapi
+
+      - name: 🔍 Ruff lint
+        run: ruff check llm_manager/ app.py --ignore E501,E402,F401
+
+      - name: 🔎 Type check (mypy)
+        run: |
+          mypy llm_manager/config.py llm_manager/core/session_manager.py --ignore-missing-imports --no-strict-optional
+        continue-on-error: true
+
+  security-scan:
+    name: Security Scan
+    runs-on: ubuntu-latest
+    
+    steps:
+      - uses: actions/checkout@v4
+      
+      - name: 🔐 Check for leaked secrets
+        run: |
+          # Ensure settings.json is NOT tracked
+          if git ls-files --error-unmatch settings.json 2>/dev/null; then
+            echo "❌ HATA: settings.json git'te takip edilmektedir! API anahtarları sızdırılıyor!"
+            exit 1
+          fi
+          echo "✅ settings.json git'te yok — güvenli."
+
+      - name: 🛡️ Bandit security lint
+        run: |
+          pip install bandit
+          bandit -r llm_manager/ app.py -ll --exclude .venv || true
