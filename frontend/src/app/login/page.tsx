@@ -12,6 +12,19 @@ export default function LoginPage() {
   const [error, setError] = useState<string | null>(null);
   const router = useRouter();
 
+  const getFriendlyErrorMessage = (errorMsg: string) => {
+    if (errorMsg.includes("Invalid login credentials")) {
+      return "Hatalı e-posta veya şifre. Hesabınız yoksa önce 'Kayıt Ol' butonuna tıklayın.";
+    }
+    if (errorMsg.includes("email rate limit exceeded")) {
+      return "Çok fazla kayıt isteği gönderildi (Supabase Saatlik Limit). Lütfen daha sonra tekrar deneyin veya yönetici ile iletişime geçin.";
+    }
+    if (errorMsg.includes("User already registered")) {
+      return "Bu e-posta adresi zaten kayıtlı. Lütfen giriş yapmayı deneyin.";
+    }
+    return errorMsg;
+  };
+
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
@@ -21,7 +34,7 @@ export default function LoginPage() {
       password,
     });
     if (error) {
-      setError(error.message);
+      setError(getFriendlyErrorMessage(error.message));
     } else {
       router.push("/");
     }
@@ -37,7 +50,7 @@ export default function LoginPage() {
       password,
     });
     if (error) {
-      setError(error.message);
+      setError(getFriendlyErrorMessage(error.message));
     } else {
       setError("Kayıt başarılı! Lütfen giriş yapın.");
     }
