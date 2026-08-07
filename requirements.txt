@@ -19,6 +19,3 @@ browser-use
 crawl4ai
 groq
 pydantic-settings
-sentence-transformers
-openai-whisper
-torch
