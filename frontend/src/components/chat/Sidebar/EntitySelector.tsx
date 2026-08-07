@@ -1,13 +1,13 @@
 'use client'
 
 import * as React from 'react'
-import { useState, useRef, useEffect } from 'react'
+import { useState, useRef, useEffect, useMemo } from 'react'
 import { createPortal } from 'react-dom'
 import { useStore } from '@/store'
 import { useQueryState } from 'nuqs'
 import Icon from '@/components/ui/icon'
 import useChatActions from '@/hooks/useChatActions'
-import { Search, ChevronDown, Check } from 'lucide-react'
+import { Search, ChevronDown, Check, Zap, Brain, Scale, ChevronRight } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
 const formatModelName = (name: string) => {
@@ -31,16 +31,50 @@ export function EntitySelector({ isSecond = false }: { isSecond?: boolean }) {
 
   const currentEntities = mode === 'team' ? teams : agents
   const currentValue = isSecond ? selectedModel2 : selectedModel
-  const placeholder = mode === 'team' ? 'Select Team' : (isSecond ? 'Select Second Model' : 'Select Agent')
+  const placeholder = mode === 'team' ? 'Takım Seç' : (isSecond ? 'İkinci Modeli Seç' : 'Model Seç')
 
   const [searchQuery, setSearchQuery] = useState('')
   const [isOpen, setIsOpen] = useState(false)
+  const [showAll, setShowAll] = useState(false)
   const [coords, setCoords] = useState({ top: 0, left: 0 })
   const containerRef = useRef<HTMLDivElement>(null)
   
   const filteredEntities = currentEntities.filter((entity) =>
     (entity.name ?? '').toLowerCase().includes(searchQuery.toLowerCase())
   )
+
+  const smartDefaults = useMemo(() => {
+    if (mode === 'team') return currentEntities.slice(0, 3).map(e => ({ entity: e, category: null }))
+
+    const findModel = (keywords: string[]) => 
+      currentEntities.find(e => keywords.some(k => (e.name ?? e.id).toLowerCase().includes(k)))
+
+    const fast = findModel(['flash', 'haiku', 'mini', '8b', 'fast'])
+    const smart = findModel(['gpt-4', 'sonnet', 'pro', '70b', 'opus'])
+    const balanced = findModel(['claude-3-5', 'llama', 'gpt-4o']) || findModel(['mistral', 'gemma'])
+
+    let defaults = [fast, smart, balanced].filter(Boolean) as typeof currentEntities
+    
+    // Eksik varsa tamamla
+    for (const e of currentEntities) {
+      if (defaults.length >= 3) break;
+      if (!defaults.includes(e)) defaults.push(e);
+    }
+    
+    // Çiftleri temizle
+    defaults = Array.from(new Set(defaults)).slice(0, 3)
+    
+    const categories = [
+      { id: 'fast', title: 'Hızlı & Pratik', desc: 'Günlük görevler ve hızlı yanıt', icon: <Zap className="h-4 w-4 text-amber-500" />, bg: 'bg-amber-500/10', border: 'border-amber-500/20' },
+      { id: 'smart', title: 'Akıllı & Derin', desc: 'Karmaşık mantık ve analiz', icon: <Brain className="h-4 w-4 text-purple-500" />, bg: 'bg-purple-500/10', border: 'border-purple-500/20' },
+      { id: 'balanced', title: 'Dengeli & Stabil', desc: 'Optimum hız ve performans', icon: <Scale className="h-4 w-4 text-emerald-500" />, bg: 'bg-emerald-500/10', border: 'border-emerald-500/20' },
+    ]
+
+    return defaults.map((entity, i) => ({
+      entity,
+      category: categories[i] || categories[2]
+    }))
+  }, [currentEntities, mode])
 
   useEffect(() => {
     if (!isSecond && currentValue && currentEntities.length > 0) {
@@ -111,7 +145,9 @@ export function EntitySelector({ isSecond = false }: { isSecond?: boolean }) {
   const toggleDropdown = () => {
     if (!isOpen && containerRef.current) {
       const rect = containerRef.current.getBoundingClientRect()
-      setCoords({ top: rect.bottom + 4 + window.scrollY, left: rect.left + window.scrollX })
+      setCoords({ top: rect.bottom + 8 + window.scrollY, left: rect.left + window.scrollX })
+      setShowAll(false)
+      setSearchQuery('')
     }
     setIsOpen(!isOpen)
   }
@@ -127,12 +163,10 @@ export function EntitySelector({ isSecond = false }: { isSecond?: boolean }) {
     )
   }
 
-  // Keep this as an element, not an inner React component. An inner component gets
-  // a new identity on every keystroke and React remounts the search input.
   const dropdownMenu = (
     <div 
       id="portal-dropdown"
-      className="fixed z-[9999] flex w-[350px] flex-col overflow-hidden rounded-md border border-[#2d2d30] bg-[#1e1e1e] shadow-xl" 
+      className="fixed z-[9999] flex w-[350px] flex-col overflow-hidden rounded-xl border border-[#2d2d30] bg-[#1e1e1e]/95 backdrop-blur-xl shadow-2xl transition-all duration-300" 
       style={{ 
         top: coords.top, 
         left: coords.left,
@@ -140,42 +174,95 @@ export function EntitySelector({ isSecond = false }: { isSecond?: boolean }) {
         letterSpacing: "-0.2px" 
       }}
     >
-      <div className="relative flex items-center border-b border-[#2d2d30] bg-[#1e1e1e] px-2.5 py-2">
-        <svg className="absolute left-[18px] text-[#858585] pointer-events-none" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-          <circle cx="11" cy="11" r="8"></circle>
-          <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-        </svg>
-        <input 
-          type="text" 
-          placeholder="Model ara..." 
-          autoComplete="off"
-          value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
-          className="w-full rounded-[6px] border border-[#3c3c3c] bg-[#252526] py-[7px] pl-[32px] pr-[10px] text-[13px] text-[#e1e1e1] outline-none transition-all duration-200 placeholder:text-[#767676] focus:border-[#007acc] focus:bg-[#2a2a2d] focus:shadow-[0_0_0_2px_rgba(0,122,204,0.25)]"
-        />
-      </div>
-
-      <div id="portal-dropdown-scroll" className="flex max-h-[50vh] flex-col overflow-y-auto py-1">
-        {filteredEntities.length === 0 && (
-          <div className="p-4 text-center text-xs text-[#858585]">No models found</div>
-        )}
-        {filteredEntities.map((entity, index) => (
-          <div
-            key={`${entity.id}-${index}`}
-            onClick={() => handleOnValueChange(entity.id)}
-            className={cn(
-              "mx-1 flex cursor-pointer items-center justify-between rounded-[4px] px-2.5 py-1.5 text-[13px] font-medium transition-colors hover:bg-[#2a2d2e] hover:text-[#e1e1e1]",
-              currentValue === entity.id ? "bg-[#37373d] text-white" : "text-[#cccccc]"
-            )}
-          >
-            <div className="flex items-center gap-2.5 overflow-hidden">
-              <Icon type={'user'} size="xs" />
-              <span className="truncate">{formatModelName(entity.name ?? entity.id)}</span>
-            </div>
-            {currentValue === entity.id && <Check className="h-4 w-4 shrink-0 text-[#007acc]" />}
+      {(!showAll && mode !== 'team' && smartDefaults.length > 0) ? (
+        <div className="flex flex-col p-2 gap-1.5">
+          <div className="px-2 pt-2 pb-1 text-[11px] font-semibold text-[#858585] uppercase tracking-wider">
+            Önerilen Modeller
           </div>
-        ))}
-      </div>
+          {smartDefaults.map(({ entity, category }, index) => {
+            if (!entity) return null;
+            const isSelected = currentValue === entity.id;
+            return (
+              <div
+                key={`smart-${entity.id}-${index}`}
+                onClick={() => handleOnValueChange(entity.id)}
+                className={cn(
+                  "group relative flex cursor-pointer items-start gap-3 rounded-lg border p-3 transition-all duration-200",
+                  isSelected 
+                    ? `bg-[#2a2d2e] ${category?.border} shadow-[0_0_10px_rgba(0,0,0,0.1)]` 
+                    : "border-transparent hover:bg-[#252526] hover:border-[#3c3c3c]"
+                )}
+              >
+                {category && (
+                  <div className={cn("flex h-8 w-8 shrink-0 items-center justify-center rounded-full", category.bg)}>
+                    {category.icon}
+                  </div>
+                )}
+                <div className="flex flex-col overflow-hidden">
+                  <div className="flex items-center gap-2">
+                    <span className={cn("text-[13px] font-semibold", isSelected ? "text-white" : "text-[#e1e1e1] group-hover:text-white")}>
+                      {category?.title || formatModelName(entity.name ?? entity.id)}
+                    </span>
+                  </div>
+                  {category && (
+                    <span className="text-[11px] text-[#858585] mt-0.5">{category.desc}</span>
+                  )}
+                  <span className="truncate text-[10px] text-[#5c5c5c] mt-0.5">
+                    ({formatModelName(entity.name ?? entity.id)})
+                  </span>
+                </div>
+                {isSelected && <Check className="absolute right-3 top-1/2 -translate-y-1/2 h-4 w-4 text-[#007acc]" />}
+              </div>
+            )
+          })}
+          
+          <div className="mt-1 px-1 pb-1">
+            <button 
+              onClick={(e) => { e.stopPropagation(); setShowAll(true); }}
+              className="flex w-full items-center justify-between rounded-lg bg-[#252526] border border-[#3c3c3c] px-3 py-2.5 text-[12px] font-medium text-[#cccccc] transition-colors hover:bg-[#2a2d2e] hover:text-white"
+            >
+              <span>Tüm Modelleri Gör</span>
+              <ChevronRight className="h-4 w-4 opacity-70" />
+            </button>
+          </div>
+        </div>
+      ) : (
+        <>
+          <div className="relative flex items-center border-b border-[#2d2d30] bg-[#1e1e1e] px-2.5 py-2">
+            <Search className="absolute left-[18px] h-4 w-4 text-[#858585] pointer-events-none" />
+            <input 
+              type="text" 
+              placeholder={mode === 'team' ? "Takım ara..." : "Tüm modellerde ara..."}
+              autoComplete="off"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="w-full rounded-[6px] border border-[#3c3c3c] bg-[#252526] py-[7px] pl-[32px] pr-[10px] text-[13px] text-[#e1e1e1] outline-none transition-all duration-200 placeholder:text-[#767676] focus:border-[#007acc] focus:bg-[#2a2a2d] focus:shadow-[0_0_0_2px_rgba(0,122,204,0.25)]"
+            />
+          </div>
+
+          <div id="portal-dropdown-scroll" className="flex max-h-[50vh] flex-col overflow-y-auto py-1">
+            {filteredEntities.length === 0 && (
+              <div className="p-4 text-center text-[12px] text-[#858585]">Sonuç bulunamadı</div>
+            )}
+            {filteredEntities.map((entity, index) => (
+              <div
+                key={`${entity.id}-${index}`}
+                onClick={() => handleOnValueChange(entity.id)}
+                className={cn(
+                  "mx-1 flex cursor-pointer items-center justify-between rounded-[4px] px-2.5 py-1.5 text-[13px] font-medium transition-colors hover:bg-[#2a2d2e] hover:text-[#e1e1e1]",
+                  currentValue === entity.id ? "bg-[#37373d] text-white" : "text-[#cccccc]"
+                )}
+              >
+                <div className="flex items-center gap-2.5 overflow-hidden">
+                  <Icon type={'user'} size="xs" />
+                  <span className="truncate">{formatModelName(entity.name ?? entity.id)}</span>
+                </div>
+                {currentValue === entity.id && <Check className="h-4 w-4 shrink-0 text-[#007acc]" />}
+              </div>
+            ))}
+          </div>
+        </>
+      )}
     </div>
   )
 
