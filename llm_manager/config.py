@@ -7,12 +7,12 @@ class Config:
     # Varsayılan değerler
     MODELS_DIR = r"C:\ollama_models"
     AIRLLM_THRESHOLD_GB = 9.0
-    GEMINI_API_KEY = ""
-    BROWSER_USE_GEMINI_API_KEY = ""
-    BROWSER_USE_CLOUD_API_KEY = ""
-    GROQ_API_KEY = ""
-    ANTHROPIC_API_KEY = ""
-    OPENROUTER_API_KEY = ""
+    GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
+    BROWSER_USE_GEMINI_API_KEY = os.getenv("BROWSER_USE_GEMINI_API_KEY", "")
+    BROWSER_USE_CLOUD_API_KEY = os.getenv("BROWSER_USE_CLOUD_API_KEY", "")
+    GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")
+    ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY", "")
+    OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY", "")
 
     @classmethod
     def load_settings(cls):
