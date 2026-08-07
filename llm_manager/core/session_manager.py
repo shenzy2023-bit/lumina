@@ -1,219 +1,148 @@
-import uuid
-import time
-import json
+"""User-scoped, model-scoped session persistence backed by Supabase."""
 import logging
-from typing import List, Dict, Any, Optional
-from supabase import create_client, Client
-from pydantic import BaseModel
+import time
+import uuid
+from typing import Any, Dict, List, Optional
+
+from supabase import Client, create_client
 
 logger = logging.getLogger(__name__)
 
-class SessionManager:
-    """Supabase-backed session manager for cloud deployment.
-    
-    Replaces the local SQLite sessions.db approach.
-    Connects to Supabase using URL and KEY to manage sessions, runs, and analytics.
-    """
 
+class SessionManager:
     def __init__(self, supabase_url: str, supabase_key: str):
         self.supabase_url = supabase_url
         self.supabase_key = supabase_key
         try:
-            self.client: Client = create_client(self.supabase_url, self.supabase_key)
-            logger.info("SessionManager: Supabase bağlantısı başarılı.")
-        except Exception as e:
-            logger.error(f"SessionManager: Supabase bağlantı hatası: {e}")
+            self.client: Client | None = create_client(supabase_url, supabase_key)
+        except Exception as exc:
+            logger.error("SessionManager başlatılamadı: %s", exc)
             self.client = None
 
-    # ── CRUD ──────────────────────────────────────────────────────────────
+    def user_id_from_token(self, access_token: str | None) -> str | None:
+        if not self.client or not access_token:
+            return None
+        try:
+            user = self.client.auth.get_user(access_token).user
+            return str(user.id) if user else None
+        except Exception as exc:
+            logger.warning("Oturum tokenı doğrulanamadı: %s", exc)
+            return None
 
-    def create_session(
-        self,
-        model_name: str,
-        title: str,
-        initial_user_msg: str,
-        initial_assistant_msg: str,
-        user_id: str = "default_user"
-    ) -> str:
-        if not self.client:
-            return str(uuid.uuid4())
-            
+    def _client_for(self, access_token: str | None) -> Client | None:
+        if not self.client or not access_token:
+            return None
+        try:
+            scoped = create_client(self.supabase_url, self.supabase_key)
+            scoped.postgrest.auth(access_token)
+            return scoped
+        except Exception as exc:
+            logger.error("Kullanıcıya özel Supabase istemcisi oluşturulamadı: %s", exc)
+            return None
+
+    def create_session(self, model_name: str, title: str, initial_user_msg: str, initial_assistant_msg: str, user_id: str, access_token: str | None) -> Optional[str]:
+        client = self._client_for(access_token)
+        if not client:
+            return None
         session_id = str(uuid.uuid4())
         now = int(time.time())
         try:
-            # Insert session
-            self.client.table("sessions").insert({
-                "session_id": session_id,
-                "session_name": title,
-                "agent_id": model_name,
-                "user_id": user_id,
-                "created_at": now,
-                "updated_at": now
+            client.table("sessions").insert({
+                "session_id": session_id, "session_name": title, "agent_id": model_name,
+                "user_id": user_id, "created_at": now, "updated_at": now,
             }).execute()
-            
-            # Insert first run
-            self.client.table("runs").insert({
-                "session_id": session_id,
-                "run_input": initial_user_msg,
-                "content": initial_assistant_msg,
-                "created_at": now
+            client.table("runs").insert({
+                "session_id": session_id, "run_input": initial_user_msg,
+                "content": initial_assistant_msg, "created_at": now,
             }).execute()
-            
-            # Log analytics
-            self.log_analytics(user_id, model_name, initial_user_msg, initial_assistant_msg)
-            
-            logger.debug(f"SessionManager: Oturum Supabase'e kaydedildi → {session_id}")
-        except Exception as e:
-            logger.error(f"SessionManager: create_session hatası: {e}")
-            
-        return session_id
+            self.log_analytics(user_id, model_name, initial_user_msg, initial_assistant_msg, access_token)
+            return session_id
+        except Exception as exc:
+            logger.error("Oturum oluşturulamadı: %s", exc)
+            return None
 
-    def add_interaction(self, session_id: str, user_message: str, assistant_response: str, user_id: str = "default_user", model_name: str = "unknown") -> bool:
-        if not self.client:
+    def add_interaction(self, session_id: str, user_message: str, assistant_response: str, user_id: str, model_name: str, access_token: str | None) -> bool:
+        client = self._client_for(access_token)
+        if not client:
             return False
-            
-        now = int(time.time())
         try:
-            self.client.table("sessions").update({"updated_at": now}).eq("session_id", session_id).execute()
-            self.client.table("runs").insert({
-                "session_id": session_id,
-                "run_input": user_message,
-                "content": assistant_response,
-                "created_at": now
-            }).execute()
-            
-            # Log analytics
-            self.log_analytics(user_id, model_name, user_message, assistant_response)
+            now = int(time.time())
+            updated = client.table("sessions").update({"updated_at": now}).eq("session_id", session_id).eq("user_id", user_id).eq("agent_id", model_name).execute()
+            if not updated.data:
+                return False
+            client.table("runs").insert({"session_id": session_id, "run_input": user_message, "content": assistant_response, "created_at": now}).execute()
+            self.log_analytics(user_id, model_name, user_message, assistant_response, access_token)
             return True
-        except Exception as e:
-            logger.error(f"SessionManager: add_interaction hatası: {e}")
+        except Exception as exc:
+            logger.error("Oturum mesajı kaydedilemedi: %s", exc)
             return False
 
-    def rename_session(self, session_id: str, new_name: str) -> bool:
-        if not self.client:
-            return False
-        now = int(time.time())
-        try:
-            res = self.client.table("sessions").update({
-                "session_name": new_name,
-                "updated_at": now
-            }).eq("session_id", session_id).execute()
-            return len(res.data) > 0
-        except Exception as e:
-            logger.error(f"SessionManager: rename_session hatası: {e}")
-            return False
-
-    def delete_session(self, session_id: str) -> bool:
-        if not self.client:
-            return False
-        try:
-            res = self.client.table("sessions").delete().eq("session_id", session_id).execute()
-            return len(res.data) > 0
-        except Exception as e:
-            logger.error(f"SessionManager: delete_session hatası: {e}")
-            return False
-
-    def branch_session(self, session_id: str, run_index: int, user_id: str = "default_user") -> Optional[str]:
-        session = self.get_session(session_id)
-        if not session:
-            return None
-        runs = session.get("runs", [])
-        if run_index < 0 or run_index >= len(runs):
-            return None
-
-        new_id = str(uuid.uuid4())
-        now = int(time.time())
-        try:
-            self.client.table("sessions").insert({
-                "session_id": new_id,
-                "session_name": session["session_name"] + " (Branch)",
-                "agent_id": session["agent_id"],
-                "user_id": user_id,
-                "created_at": now,
-                "updated_at": now
-            }).execute()
-            
-            runs_to_insert = []
-            for run in runs[: run_index + 1]:
-                runs_to_insert.append({
-                    "session_id": new_id,
-                    "run_input": run["run_input"],
-                    "content": run["content"],
-                    "created_at": run["created_at"]
-                })
-            
-            if runs_to_insert:
-                self.client.table("runs").insert(runs_to_insert).execute()
-                
-            return new_id
-        except Exception as e:
-            logger.error(f"SessionManager: branch_session hatası: {e}")
-            return None
-
-    # ── Analytics Logging (YENİ Özellik) ──────────────────────────────────
-    
-    def log_analytics(self, user_id: str, model_name: str, prompt: str, response: str):
-        if not self.client:
+    def log_analytics(self, user_id: str, model_name: str, prompt: str, response: str, access_token: str | None) -> None:
+        client = self._client_for(access_token)
+        if not client:
             return
-        now = int(time.time())
         try:
-            self.client.table("analytics_logs").insert({
-                "user_id": user_id,
-                "model_name": model_name,
-                "prompt": prompt,
-                "response": response,
-                "created_at": now
-            }).execute()
-        except Exception as e:
-            logger.warning(f"Analytics logging hatası: {e}")
+            client.table("analytics_logs").insert({"user_id": user_id, "model_name": model_name, "prompt": prompt, "response": response, "created_at": int(time.time())}).execute()
+        except Exception as exc:
+            logger.warning("Analitik kaydı yazılamadı: %s", exc)
 
-    # ── Queries ───────────────────────────────────────────────────────────
-
-    def get_session(self, session_id: str) -> Optional[Dict[str, Any]]:
-        if not self.client:
+    def get_session(self, session_id: str, user_id: str, access_token: str | None) -> Optional[Dict[str, Any]]:
+        client = self._client_for(access_token)
+        if not client:
             return None
         try:
-            # Fetch session
-            session_res = self.client.table("sessions").select("*").eq("session_id", session_id).execute()
-            if not session_res.data:
+            session = client.table("sessions").select("*").eq("session_id", session_id).eq("user_id", user_id).execute().data
+            if not session:
                 return None
-            session_data = session_res.data[0]
-            
-            # Fetch runs
-            runs_res = self.client.table("runs").select("*").eq("session_id", session_id).order("id").execute()
-            
-            return {
-                "session_id": session_data["session_id"],
-                "session_name": session_data["session_name"],
-                "agent_id": session_data["agent_id"],
-                "created_at": session_data["created_at"],
-                "updated_at": session_data["updated_at"],
-                "runs": runs_res.data,
-            }
-        except Exception as e:
-            logger.error(f"SessionManager: get_session hatası: {e}")
+            runs = client.table("runs").select("*").eq("session_id", session_id).order("id").execute().data
+            return {**session[0], "runs": runs}
+        except Exception as exc:
+            logger.error("Oturum okunamadı: %s", exc)
             return None
 
-    def get_sessions_by_model(self, model_name: str, user_id: str = "default_user") -> List[Dict[str, Any]]:
-        if not self.client:
+    def get_sessions_by_model(self, model_name: str, user_id: str, access_token: str | None) -> List[Dict[str, Any]]:
+        client = self._client_for(access_token)
+        if not client:
             return []
         try:
-            res = self.client.table("sessions").select("*").eq("agent_id", model_name).eq("user_id", user_id).order("updated_at", desc=True).execute()
-            result = []
-            for row in res.data:
-                row["runs"] = [] # Lazy load
-                result.append(row)
-            return result
-        except Exception as e:
-            logger.error(f"SessionManager: get_sessions_by_model hatası: {e}")
+            rows = client.table("sessions").select("*").eq("agent_id", model_name).eq("user_id", user_id).order("updated_at", desc=True).execute().data
+            return [{**row, "runs": []} for row in rows]
+        except Exception as exc:
+            logger.error("Model oturumları okunamadı: %s", exc)
             return []
 
-    def get_all_sessions(self, limit: int = 200, user_id: str = "default_user") -> List[Dict[str, Any]]:
-        if not self.client:
-            return []
+    def rename_session(self, session_id: str, new_name: str, user_id: str, access_token: str | None) -> bool:
+        client = self._client_for(access_token)
+        if not client:
+            return False
         try:
-            res = self.client.table("sessions").select("*").eq("user_id", user_id).order("updated_at", desc=True).limit(limit).execute()
-            return res.data
-        except Exception as e:
-            logger.error(f"SessionManager: get_all_sessions hatası: {e}")
-            return []
+            result = client.table("sessions").update({"session_name": new_name, "updated_at": int(time.time())}).eq("session_id", session_id).eq("user_id", user_id).execute()
+            return bool(result.data)
+        except Exception as exc:
+            logger.error("Oturum yeniden adlandırılamadı: %s", exc)
+            return False
+
+    def delete_session(self, session_id: str, user_id: str, access_token: str | None) -> bool:
+        client = self._client_for(access_token)
+        if not client:
+            return False
+        try:
+            result = client.table("sessions").delete().eq("session_id", session_id).eq("user_id", user_id).execute()
+            return bool(result.data)
+        except Exception as exc:
+            logger.error("Oturum silinemedi: %s", exc)
+            return False
+
+    def branch_session(self, session_id: str, run_index: int, user_id: str, access_token: str | None) -> Optional[str]:
+        session = self.get_session(session_id, user_id, access_token)
+        client = self._client_for(access_token)
+        if not session or not client or run_index < 0 or run_index >= len(session["runs"]):
+            return None
+        new_id, now = str(uuid.uuid4()), int(time.time())
+        try:
+            client.table("sessions").insert({"session_id": new_id, "session_name": f"{session['session_name']} (Branch)", "agent_id": session["agent_id"], "user_id": user_id, "created_at": now, "updated_at": now}).execute()
+            client.table("runs").insert([{**{key: run[key] for key in ("run_input", "content", "created_at")}, "session_id": new_id} for run in session["runs"][:run_index + 1]]).execute()
+            return new_id
+        except Exception as exc:
+            logger.error("Oturum dallandırılamadı: %s", exc)
+            return None

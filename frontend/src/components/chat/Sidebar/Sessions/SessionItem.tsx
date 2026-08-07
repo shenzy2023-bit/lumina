@@ -97,7 +97,7 @@ const SessionItem = ({
         authToken
       )
 
-      if (response?.ok && sessionsData) {
+      if (response?.status === 'success' && sessionsData) {
         setSessionsData(sessionsData.filter((s) => s.session_id !== session_id))
         // If the deleted session was the active one, clear the chat
         if (currentSessionId === session_id) {
@@ -106,10 +106,7 @@ const SessionItem = ({
         }
         toast.success('Session deleted')
       } else {
-        const errorMsg = await response?.text()
-        toast.error(
-          `Failed to delete session: ${response?.statusText || 'Unknown error'} ${errorMsg || ''}`
-        )
+        toast.error('Failed to delete session')
       }
     } catch (error) {
       toast.error(

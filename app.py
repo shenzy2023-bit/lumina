@@ -142,6 +142,15 @@ class BranchRequest(BaseModel):
 
 # ─── Helpers ──────────────────────────────────────────────────────────────────
 
+def _session_identity(http_request: Request) -> tuple[str, str]:
+    """Return the verified Supabase identity used for persisted history."""
+    authorization = http_request.headers.get("authorization", "")
+    token = authorization.removeprefix("Bearer ").strip() if authorization.startswith("Bearer ") else ""
+    user_id = session_manager.user_id_from_token(token)
+    if not user_id:
+        raise HTTPException(status_code=401, detail="Oturum geçmişi için giriş yapmalısınız.")
+    return user_id, token
+
 def _build_system_prompt_injections(request: ChatRequest, dict_messages: list) -> None:
     """Inject system prompts based on active plugins (mutates dict_messages in-place)."""
     humanizer_prompt = """[ROLE & TASK]
@@ -430,9 +439,11 @@ def model_status():
 # ─── Main Chat Endpoint ────────────────────────────────────────────────────────
 
 @app.post("/api/chat")
-async def chat(request: ChatRequest, background_tasks: BackgroundTasks):
+async def chat(request: ChatRequest, background_tasks: BackgroundTasks, http_request: Request):
     logger.info(f"Chat isteği: Model={request.model_name}, Mesaj sayısı={len(request.messages)}")
 
+    user_id, access_token = _session_identity(http_request)
+    request.user_id = user_id
     dict_messages = [{"role": m.role, "content": m.content} for m in request.messages]
     last_user_content = request.messages[-1].content if request.messages else ""
 
@@ -477,10 +488,13 @@ async def chat(request: ChatRequest, background_tasks: BackgroundTasks):
                 
         if request.session_id:
             session_id = request.session_id
-            session_manager.add_interaction(session_id, last_user_content, response_text, user_id=request.user_id, model_name=request.model_name)
+            if not session_manager.add_interaction(session_id, last_user_content, response_text, user_id=user_id, model_name=request.model_name, access_token=access_token):
+                raise HTTPException(status_code=404, detail="Oturum bulunamadı veya seçili modele ait değil.")
         else:
             title_guess = last_user_content[:30] + "..." if last_user_content else "Yeni Oturum"
-            session_id = session_manager.create_session(request.model_name, title_guess, last_user_content, response_text, user_id=request.user_id)
+            session_id = session_manager.create_session(session_model, title_guess, last_user_content, response_text, user_id=user_id, access_token=access_token)
+            if not session_id:
+                raise HTTPException(status_code=503, detail="Oturum kaydedilemedi.")
 
         if request.use_mem0 and last_user_content:
             background_tasks.add_task(mem0_manager.add_interaction, last_user_content, response_text, user_id=request.user_id, router=router, eval_model=request.model_name)
@@ -495,10 +509,12 @@ async def chat(request: ChatRequest, background_tasks: BackgroundTasks):
 # ─── Streaming Chat Endpoint ──────────────────────────────────────────────────
 
 @app.post("/api/chat/stream")
-async def chat_stream(request: ChatRequest, background_tasks: BackgroundTasks):
+async def chat_stream(request: ChatRequest, background_tasks: BackgroundTasks, http_request: Request):
     """SSE streaming endpoint — sends tokens as they are generated."""
     logger.info(f"Stream isteği: Model={request.model_name}")
 
+    user_id, access_token = _session_identity(http_request)
+    request.user_id = user_id
     dict_messages = [{"role": m.role, "content": m.content} for m in request.messages]
     last_user_content = request.messages[-1].content if request.messages else ""
 
@@ -534,10 +550,13 @@ async def chat_stream(request: ChatRequest, background_tasks: BackgroundTasks):
                 # Session save for council mode (Stream)
                 if request.session_id:
                     session_id = request.session_id
-                    session_manager.add_interaction(session_id, last_user_content, full_response, user_id=request.user_id, model_name=request.model_name)
+                    if not session_manager.add_interaction(session_id, last_user_content, full_response, user_id=user_id, model_name="Council", access_token=access_token):
+                        raise RuntimeError("Oturum bulunamadı veya erişim izni yok.")
                 else:
                     title_guess = last_user_content[:30] + "..." if last_user_content else "Yeni Oturum"
-                    session_id = session_manager.create_session("Council", title_guess, last_user_content, full_response, user_id=request.user_id)
+                    session_id = session_manager.create_session("Council", title_guess, last_user_content, full_response, user_id=user_id, access_token=access_token)
+                    if not session_id:
+                        raise RuntimeError("Oturum kaydedilemedi.")
                 
                 if request.use_mem0 and last_user_content:
                     background_tasks.add_task(mem0_manager.add_interaction, last_user_content, full_response, user_id=request.user_id, router=router, eval_model=request.model_name)
@@ -583,10 +602,13 @@ async def chat_stream(request: ChatRequest, background_tasks: BackgroundTasks):
             # Session save (Normal Stream)
             if request.session_id:
                 session_id = request.session_id
-                session_manager.add_interaction(session_id, last_user_content, full_response, user_id=request.user_id, model_name=request.model_name)
+                if not session_manager.add_interaction(session_id, last_user_content, full_response, user_id=user_id, model_name=request.model_name, access_token=access_token):
+                    raise RuntimeError("Oturum bulunamadı veya seçili modele ait değil.")
             else:
                 title_guess = last_user_content[:30] + "..." if last_user_content else "Yeni Oturum"
-                session_id = session_manager.create_session(request.model_name, title_guess, last_user_content, full_response, user_id=request.user_id)
+                session_id = session_manager.create_session(request.model_name, title_guess, last_user_content, full_response, user_id=user_id, access_token=access_token)
+                if not session_id:
+                    raise RuntimeError("Oturum kaydedilemedi.")
 
             if request.use_mem0 and last_user_content:
                 background_tasks.add_task(mem0_manager.add_interaction, last_user_content, full_response, user_id=request.user_id, router=router, eval_model=request.model_name)
@@ -706,8 +728,9 @@ async def text_to_speech(request: Request):
 # ─── Session Endpoints ────────────────────────────────────────────────────────
 
 @app.get("/api/sessions")
-def get_sessions(type: str = "agent", component_id: str = "", user_id: str = "default_user"):
-    sessions = session_manager.get_sessions_by_model(component_id, user_id=user_id)
+def get_sessions(http_request: Request, type: str = "agent", component_id: str = ""):
+    user_id, access_token = _session_identity(http_request)
+    sessions = session_manager.get_sessions_by_model(component_id, user_id=user_id, access_token=access_token)
     return {
         "data": sessions,
         "meta": {"page": 1, "limit": 100, "total_pages": 1, "total_count": len(sessions)}
@@ -715,30 +738,34 @@ def get_sessions(type: str = "agent", component_id: str = "", user_id: str = "de
 
 
 @app.get("/api/sessions/{session_id}/runs")
-def get_session_runs(session_id: str):
-    session = session_manager.get_session(session_id)
+def get_session_runs(session_id: str, http_request: Request):
+    user_id, access_token = _session_identity(http_request)
+    session = session_manager.get_session(session_id, user_id, access_token)
     if not session:
         raise HTTPException(status_code=404, detail="Session not found")
     return session.get("runs", [])
 
 
 @app.put("/api/sessions/{session_id}")
-def rename_session(session_id: str, request: RenameSessionRequest):
-    if session_manager.rename_session(session_id, request.name):
+def rename_session(session_id: str, request: RenameSessionRequest, http_request: Request):
+    user_id, access_token = _session_identity(http_request)
+    if session_manager.rename_session(session_id, request.name, user_id, access_token):
         return {"status": "success"}
     raise HTTPException(status_code=404, detail="Session not found")
 
 
 @app.delete("/api/sessions/{session_id}")
-def delete_session(session_id: str):
-    if session_manager.delete_session(session_id):
+def delete_session(session_id: str, http_request: Request):
+    user_id, access_token = _session_identity(http_request)
+    if session_manager.delete_session(session_id, user_id, access_token):
         return {"status": "success"}
     raise HTTPException(status_code=404, detail="Oturum bulunamadı")
 
 
 @app.post("/api/sessions/{session_id}/branch")
-def branch_session(session_id: str, request: BranchRequest):
-    new_session_id = session_manager.branch_session(session_id, request.run_index)
+def branch_session(session_id: str, request: BranchRequest, http_request: Request):
+    user_id, access_token = _session_identity(http_request)
+    new_session_id = session_manager.branch_session(session_id, request.run_index, user_id, access_token)
     if new_session_id:
         return {"status": "success", "new_session_id": new_session_id}
     raise HTTPException(status_code=404, detail="Oturum veya geçersiz index bulunamadı")

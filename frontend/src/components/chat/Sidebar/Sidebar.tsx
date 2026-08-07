@@ -70,6 +70,7 @@ const Sidebar = () => {
   const [isMounted, setIsMounted] = useState(false)
   const [isScratchpadOpen, setIsScratchpadOpen] = useState(false)
   const [agentId] = useQueryState('agent')
+  const [, setSessionId] = useQueryState('session')
 
   useEffect(() => {
     setIsMounted(true)
@@ -78,6 +79,7 @@ const Sidebar = () => {
 
   const handleNewChat = () => {
     clearChat()
+    setSessionId(null)
     focusChatInput()
   }
 

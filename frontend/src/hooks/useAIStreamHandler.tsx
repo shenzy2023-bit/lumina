@@ -6,6 +6,7 @@ import { type ChatMessage } from '@/types/os'
 import { useQueryState } from 'nuqs'
 import { COUNCIL_ROLES } from '@/lib/councilRoles'
 import { useAuth } from '@/hooks/useAuth'
+import { supabase } from '@/lib/supabase'
 
 const BACKEND = ''  // Same origin via Next.js proxy
 
@@ -66,6 +67,10 @@ const useAIChatStreamHandler = () => {
       })
 
       try {
+        const { data: { session } } = await supabase.auth.getSession()
+        const authHeaders: Record<string, string> = session?.access_token
+          ? { Authorization: `Bearer ${session.access_token}` }
+          : {}
         const messagesToSend = useStore.getState().messages
           .filter(m => m.role === 'user' || m.role === 'agent')
           .map(m => ({
@@ -130,12 +135,12 @@ const useAIChatStreamHandler = () => {
           const [res1, res2] = await Promise.allSettled([
             fetch('/api/chat', {
               method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
+              headers: { 'Content-Type': 'application/json', ...authHeaders },
               body: JSON.stringify({ ...requestData, stream: false })
             }).then(r => r.json()),
             fetch('/api/chat', {
               method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
+              headers: { 'Content-Type': 'application/json', ...authHeaders },
               body: JSON.stringify(reqData2)
             }).then(r => r.json())
           ])
@@ -162,7 +167,7 @@ const useAIChatStreamHandler = () => {
         // ── Single Model SSE Streaming ────────────────────────────────────────
         const response = await fetch('/api/chat/stream', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', ...authHeaders },
           body: JSON.stringify(requestData),
           signal: abortRef.current.signal
         })

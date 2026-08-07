@@ -1,4 +1,13 @@
-import { APIRoutes } from './routes'
+import { supabase } from '@/lib/supabase'
+
+const authHeaders = async (token?: string | null) => {
+  const session = token ? null : (await supabase.auth.getSession()).data.session
+  const accessToken = token || session?.access_token
+  return {
+    'Content-Type': 'application/json',
+    ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {})
+  }
+}
 
 // NOTE: agentOSUrl, dbId, and token params are kept for API compatibility
 // but the backend now uses local SQLite — they are not sent in headers.
@@ -6,11 +15,11 @@ import { APIRoutes } from './routes'
 export const getSessionAPI = async (
   sessionId: string,
   _dbId?: string | null,
-  _token?: string | null
+  token?: string | null
 ) => {
   const url = new URL(`/api/sessions/${sessionId}/runs`, window.location.origin)
   const res = await fetch(url.toString(), {
-    headers: { 'Content-Type': 'application/json' }
+    headers: await authHeaders(token)
   })
   if (!res.ok) throw new Error('Failed to fetch session')
   return res.json()
@@ -21,7 +30,7 @@ export const getAllSessionsAPI = async (
   selectedId: string,
   userId?: string | null,
   _dbId?: string | null,
-  _token?: string | null
+  token?: string | null
 ) => {
   const url = new URL('/api/sessions', window.location.origin)
   url.searchParams.append('type', entityType)
@@ -30,7 +39,7 @@ export const getAllSessionsAPI = async (
     url.searchParams.append('user_id', userId)
   }
   const res = await fetch(url.toString(), {
-    headers: { 'Content-Type': 'application/json' }
+    headers: await authHeaders(token)
   })
   if (!res.ok) throw new Error('Failed to fetch sessions')
   return res.json()
@@ -39,12 +48,12 @@ export const getAllSessionsAPI = async (
 export const renameSessionAPI = async (
   sessionId: string,
   newName: string,
-  _token?: string | null
+  token?: string | null
 ) => {
   const url = new URL(`/api/sessions/${sessionId}`, window.location.origin)
   const res = await fetch(url.toString(), {
     method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
+    headers: await authHeaders(token),
     body: JSON.stringify({ name: newName })
   })
   if (!res.ok) throw new Error('Failed to rename session')
@@ -55,12 +64,12 @@ export const deleteSessionAPI = async (
   sessionId: string,
   _entityType?: string | null,
   _selectedId?: string | null,
-  _token?: string | null
+  token?: string | null
 ) => {
   const url = new URL(`/api/sessions/${sessionId}`, window.location.origin)
   const res = await fetch(url.toString(), {
     method: 'DELETE',
-    headers: { 'Content-Type': 'application/json' }
+    headers: await authHeaders(token)
   })
   if (!res.ok) throw new Error('Failed to delete session')
   return res.json()
@@ -69,12 +78,12 @@ export const deleteSessionAPI = async (
 export const branchSessionAPI = async (
   sessionId: string,
   msgIndex: number,
-  _token?: string | null
+  token?: string | null
 ) => {
   const url = new URL(`/api/sessions/${sessionId}/branch`, window.location.origin)
   const res = await fetch(url.toString(), {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: await authHeaders(token),
     body: JSON.stringify({ run_index: msgIndex })
   })
   if (!res.ok) throw new Error('Failed to branch session')
