@@ -33,8 +33,8 @@ class GeminiEngine(BaseEngine):
         logger.info("Gemini selected: %s", self.gemini_model_id)
 
     @staticmethod
-    def _contents(messages: list) -> tuple[list[dict[str, Any]], str | None]:
-        contents: list[dict[str, Any]] = []
+    def _contents(messages: list) -> tuple[list[types.Content], str | None]:
+        contents: list[types.Content] = []
         system_instruction: str | None = None
         for message in messages:
             role = message["role"]
@@ -42,19 +42,19 @@ class GeminiEngine(BaseEngine):
             if role == "system":
                 system_instruction = f"{system_instruction or ''}\n{content}".strip()
                 continue
-            parts: list[Any] = []
+            parts = []
             if isinstance(content, str):
-                parts.append(content)
+                parts.append(types.Part.from_text(text=content))
             elif isinstance(content, list):
                 for item in content:
                     if item.get("type") == "text":
-                        parts.append(item.get("text", ""))
+                        parts.append(types.Part.from_text(text=item.get("text", "")))
                     elif item.get("type") == "image_url":
                         url = item.get("image_url", {}).get("url", "")
                         if url.startswith("data:") and ";base64," in url:
                             mime_type = url.split(";", 1)[0].removeprefix("data:")
                             parts.append(types.Part.from_bytes(data=base64.b64decode(url.split(";base64,", 1)[1]), mime_type=mime_type))
-            contents.append({"role": "model" if role == "assistant" else "user", "parts": parts})
+            contents.append(types.Content(role="model" if role == "assistant" else "user", parts=parts))
         return contents, system_instruction
 
     def generate(self, messages: list, max_new_tokens: int = 256, **kwargs: Any) -> str:
