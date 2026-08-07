@@ -4,6 +4,7 @@ import { useStore } from '../store'
 import { toast } from 'sonner'
 import { ChatMessage, ToolCall, ReasoningMessage, ChatEntry } from '@/types/os'
 import { getJsonMarkdown } from '@/lib/utils'
+import { useAuth } from '@/hooks/useAuth'
 
 interface SessionResponse {
   session_id: string
@@ -25,6 +26,7 @@ interface LoaderArgs {
 }
 
 const useSessionLoader = () => {
+  const { user } = useAuth()
   const setMessages = useStore((state) => state.setMessages)
   const selectedEndpoint = useStore((state) => state.selectedEndpoint)
   const authToken = useStore((state) => state.authToken)
@@ -42,6 +44,7 @@ const useSessionLoader = () => {
         const sessions = await getAllSessionsAPI(
           entityType,
           selectedId,
+          user?.id,
           dbId,
           authToken
         )
@@ -53,7 +56,7 @@ const useSessionLoader = () => {
         setIsSessionsLoading(false)
       }
     },
-    [selectedEndpoint, authToken, setSessionsData, setIsSessionsLoading]
+    [selectedEndpoint, authToken, setSessionsData, setIsSessionsLoading, user?.id]
   )
 
   const getSession = useCallback(

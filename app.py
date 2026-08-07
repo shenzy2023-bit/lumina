@@ -706,8 +706,8 @@ async def text_to_speech(request: Request):
 # ─── Session Endpoints ────────────────────────────────────────────────────────
 
 @app.get("/api/sessions")
-def get_sessions(type: str = "agent", component_id: str = ""):
-    sessions = session_manager.get_sessions_by_model(component_id)
+def get_sessions(type: str = "agent", component_id: str = "", user_id: str = "default_user"):
+    sessions = session_manager.get_sessions_by_model(component_id, user_id=user_id)
     return {
         "data": sessions,
         "meta": {"page": 1, "limit": 100, "total_pages": 1, "total_count": len(sessions)}

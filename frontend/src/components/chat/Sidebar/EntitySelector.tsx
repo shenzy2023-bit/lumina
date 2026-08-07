@@ -49,8 +49,8 @@ export function EntitySelector({ isSecond = false }: { isSecond?: boolean }) {
     const findModel = (keywords: string[]) => 
       currentEntities.find(e => keywords.some(k => (e.name ?? e.id).toLowerCase().includes(k)))
 
-    const fast = findModel(['flash', 'haiku', 'mini', '8b', 'fast'])
-    const smart = findModel(['gpt-4', 'sonnet', 'pro', '70b', 'opus'])
+    const fast = findModel(['gemini-3.6-flash', 'gemini-1.5-flash', 'flash', 'haiku', 'mini', '8b', 'fast'])
+    const smart = findModel(['deepseek-v4-pro', 'deepseek', 'gpt-4', 'sonnet', 'pro', '70b', 'opus'])
     const balanced = findModel(['claude-3-5', 'llama', 'gpt-4o']) || findModel(['mistral', 'gemma'])
 
     let defaults = [fast, smart, balanced].filter(Boolean) as typeof currentEntities

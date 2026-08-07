@@ -19,12 +19,16 @@ export const getSessionAPI = async (
 export const getAllSessionsAPI = async (
   entityType: string,
   selectedId: string,
+  userId?: string | null,
   _dbId?: string | null,
   _token?: string | null
 ) => {
   const url = new URL('/api/sessions', window.location.origin)
   url.searchParams.append('type', entityType)
   url.searchParams.append('component_id', selectedId)
+  if (userId) {
+    url.searchParams.append('user_id', userId)
+  }
   const res = await fetch(url.toString(), {
     headers: { 'Content-Type': 'application/json' }
   })
