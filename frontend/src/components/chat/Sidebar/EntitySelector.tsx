@@ -46,8 +46,13 @@ export function EntitySelector({ isSecond = false }: { isSecond?: boolean }) {
   const smartDefaults = useMemo(() => {
     if (mode === 'team') return currentEntities.slice(0, 3).map(e => ({ entity: e, category: null }))
 
-    const findModel = (keywords: string[]) => 
-      currentEntities.find(e => keywords.some(k => (e.name ?? e.id).toLowerCase().includes(k)))
+    const findModel = (keywords: string[]) => {
+      for (const k of keywords) {
+        const found = currentEntities.find(e => (e.name ?? e.id).toLowerCase().includes(k))
+        if (found) return found
+      }
+      return undefined
+    }
 
     const fast = findModel(['gemini-3.6-flash', 'gemini-1.5-flash', 'flash', 'haiku', 'mini', '8b', 'fast'])
     const smart = findModel(['deepseek-v4-pro', 'deepseek', 'gpt-4', 'sonnet', 'pro', '70b', 'opus'])
