@@ -79,6 +79,9 @@ Kullanıcı Mesajı: {user_message}
 SADECE "EVET" VEYA "HAYIR" YAZ."""
             try:
                 res = router.generate([{"role": "user", "content": prompt}], model_name=eval_model, max_new_tokens=5, temperature=0.0)
+                if res is None:
+                    logger.warning("Mem0 ön filtreleme: LLM yanıt vermedi.")
+                    return
                 if "HAYIR" in res.upper() or "NO" in res.upper():
                     logger.info("Mem0: Mesaj kalıcı hafızaya değer bulunmadı (Atlandı).")
                     return
