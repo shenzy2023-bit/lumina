@@ -668,10 +668,14 @@ def rag_delete(doc_id: str, user_id: str = "default_user"):
 
 @app.post("/api/stt")
 async def speech_to_text(audio: UploadFile = File(...)):
-    """Convert uploaded audio to text using Whisper (local)."""
+    """Convert uploaded audio to text using Groq Whisper API (zero local RAM)."""
     try:
-        import whisper  # type: ignore
+        import requests
+        from llm_manager.config import Config
         import tempfile
+
+        if not Config.GROQ_API_KEY:
+            raise HTTPException(status_code=503, detail="Groq API Key bulunamadı. Ses çevirisi yapılamıyor.")
 
         content = await audio.read()
         suffix = os.path.splitext(audio.filename or ".webm")[1] or ".webm"
@@ -681,14 +685,25 @@ async def speech_to_text(audio: UploadFile = File(...)):
             tmp_path = tmp.name
 
         try:
-            model = whisper.load_model("base")
-            result = model.transcribe(tmp_path, language="tr")
-            return {"text": result["text"]}
+            # Use Groq API
+            url = "https://api.groq.com/openai/v1/audio/transcriptions"
+            headers = {"Authorization": f"Bearer {Config.GROQ_API_KEY}"}
+            
+            with open(tmp_path, "rb") as f:
+                files = {"file": (os.path.basename(tmp_path), f)}
+                data = {"model": "whisper-large-v3", "language": "tr"}
+                response = requests.post(url, headers=headers, files=files, data=data)
+            
+            if response.status_code == 200:
+                result = response.json()
+                return {"text": result.get("text", "")}
+            else:
+                logger.error(f"Groq API Error: {response.text}")
+                raise Exception(f"Groq API Error: {response.status_code}")
+                
         finally:
             os.unlink(tmp_path)
 
-    except ImportError:
-        raise HTTPException(status_code=503, detail="openai-whisper paketi yüklü değil.")
     except Exception as e:
         logger.error(f"STT hatası: {e}")
         raise HTTPException(status_code=500, detail=str(e))

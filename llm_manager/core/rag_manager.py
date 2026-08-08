@@ -29,7 +29,7 @@ class RAGManager:
     def __init__(
         self,
         storage_path: str = "rag_vectorstore",
-        collection_name: str = "lumina_rag",
+        collection_name: str = "lumina_rag_v2",
         chunk_size: int = 500,
         chunk_overlap: int = 50,
         top_k: int = 5,
@@ -69,13 +69,37 @@ class RAGManager:
     # ── Lazy initialization ────────────────────────────────────────────────
 
     def _get_embedder(self):
+        # We don't load a local model anymore. We use Gemini API.
+        from llm_manager.config import Config
+        from google import genai
+
+        if not Config.GEMINI_API_KEY:
+            raise RuntimeError("GEMINI_API_KEY ayarlanmamış. RAG embeddings çalışmayacaktır.")
+            
+        keys = [k.strip() for k in Config.GEMINI_API_KEY.split(",") if k.strip()]
+        valid_key = keys[0] if keys else ""
+        
+        class CloudEmbedder:
+            def __init__(self, key):
+                self.client = genai.Client(api_key=key)
+                
+            def encode(self, texts, **kwargs):
+                response = self.client.models.embed_content(
+                    model='text-embedding-004',
+                    contents=texts
+                )
+                vecs = [e.values for e in response.embeddings]
+                
+                class _ListWrapper(list):
+                    def tolist(self):
+                        return self
+                
+                return _ListWrapper(vecs)
+
         if self._model is None:
-            try:
-                from sentence_transformers import SentenceTransformer
-                self._model = SentenceTransformer("all-MiniLM-L6-v2")
-                logger.info("RAG: Embedder (all-MiniLM-L6-v2) yüklendi.")
-            except ImportError:
-                raise RuntimeError("sentence-transformers paketi yüklü değil. 'pip install sentence-transformers' çalıştırın.")
+            self._model = CloudEmbedder(valid_key)
+            logger.info("RAG: Embedder (Gemini API text-embedding-004) yüklendi. (Sıfır Yerel RAM)")
+            
         return self._model
 
     def _get_client(self):
@@ -91,7 +115,7 @@ class RAGManager:
                 if self.collection_name not in existing:
                     self._client.create_collection(
                         collection_name=self.collection_name,
-                        vectors_config=VectorParams(size=384, distance=Distance.COSINE),
+                        vectors_config=VectorParams(size=768, distance=Distance.COSINE),
                     )
                     logger.info(f"RAG: '{self.collection_name}' koleksiyonu oluşturuldu.")
                 else:
