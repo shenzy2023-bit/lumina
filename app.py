@@ -401,6 +401,7 @@ async def _process_image_mode(response: str) -> str:
 # ─── Routes ───────────────────────────────────────────────────────────────────
 
 @app.get("/")
+@app.head("/")
 def read_root():
     return FileResponse("static/index.html")
 
