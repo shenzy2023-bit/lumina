@@ -10,8 +10,10 @@ import {
 import { Button } from '@/components/ui/button'
 import Icon from '@/components/ui/icon'
 import { toast } from 'sonner'
+import { useAuth } from '@/hooks/useAuth'
 
 export default function SettingsDialog() {
+  const { user } = useAuth()
   const [open, setOpen] = useState(false)
   const [loading, setLoading] = useState(false)
   const [settings, setSettings] = useState({
@@ -59,6 +61,11 @@ export default function SettingsDialog() {
     } finally {
       setLoading(false)
     }
+  }
+
+  // Only allow admin email to see and use the settings dialog
+  if (user?.email !== 'omerefealgac09@gmail.com') {
+    return null;
   }
 
   return (

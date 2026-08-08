@@ -38,6 +38,19 @@ class BrowserAgent:
     def _initialize_llm(self):
         Config.load_settings()
         
+        # 1. Native Gemini via langchain-google-genai
+        if Config.BROWSER_USE_GEMINI_API_KEY:
+            try:
+                from langchain_google_genai import ChatGoogleGenerativeAI
+                logger.info("BrowserAgent: Native Gemini 2.0 Flash kullanılıyor (BROWSER_USE_GEMINI_API_KEY).")
+                return ChatGoogleGenerativeAI(
+                    model="gemini-2.0-flash-exp",
+                    api_key=Config.BROWSER_USE_GEMINI_API_KEY,
+                    temperature=0.0
+                )
+            except ImportError as e:
+                logger.error(f"ChatGoogleGenerativeAI yüklenemedi: {e}")
+                
         import random
         if Config.OPENROUTER_API_KEY:
             # Birden fazla key varsa (virgülle ayrılmış), birini rastgele seç
@@ -91,7 +104,12 @@ class BrowserAgent:
 
     async def _run_agent(self, task: str):
         keys = []
-        if Config.OPENROUTER_API_KEY:
+        is_native_gemini = False
+        
+        if Config.BROWSER_USE_GEMINI_API_KEY:
+            keys = [Config.BROWSER_USE_GEMINI_API_KEY.strip()]
+            is_native_gemini = True
+        elif Config.OPENROUTER_API_KEY:
             keys = [k.strip() for k in Config.OPENROUTER_API_KEY.split(",") if k.strip()]
             import random
             random.shuffle(keys)
@@ -110,7 +128,15 @@ class BrowserAgent:
             task_with_rule = task
             
             for idx, key in enumerate(keys):
-                if key:
+                if key and is_native_gemini:
+                    logger.info(f"BrowserAgent: Native Gemini denemesi (Key {idx+1}/{len(keys)})")
+                    from langchain_google_genai import ChatGoogleGenerativeAI
+                    current_llm = ChatGoogleGenerativeAI(
+                        model="gemini-2.0-flash-exp",
+                        api_key=key,
+                        temperature=0.0
+                    )
+                elif key and not is_native_gemini:
                     logger.info(f"BrowserAgent: OpenRouter denemesi (Key {idx+1}/{len(keys)})")
                     from browser_use.llm.openai.chat import ChatOpenAI
                     current_llm = ChatOpenAI(
