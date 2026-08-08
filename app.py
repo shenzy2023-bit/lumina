@@ -12,8 +12,7 @@ import ipaddress
 from typing import List, Dict, Any, Optional, AsyncGenerator
 
 from fastapi import FastAPI, HTTPException, BackgroundTasks, Request, UploadFile, File, Form
-from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse, StreamingResponse, JSONResponse
+from fastapi.responses import StreamingResponse, JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from starlette.responses import Response
@@ -86,9 +85,6 @@ session_manager = SessionManager(supabase_url=SUPABASE_URL, supabase_key=SUPABAS
 browser_agent = BrowserAgent()
 mem0_manager = Mem0Manager.get_instance()
 rag_manager = RAGManager.get_instance()
-
-os.makedirs("static", exist_ok=True)
-app.mount("/static", StaticFiles(directory="static"), name="static")
 
 # ─── Pydantic Models ───────────────────────────────────────────────────────────
 
@@ -403,7 +399,7 @@ async def _process_image_mode(response: str) -> str:
 @app.get("/")
 @app.head("/")
 def read_root():
-    return FileResponse("static/index.html")
+    return {"status": "Lumina API is running"}
 
 
 @app.get("/health")
