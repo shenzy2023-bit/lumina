@@ -405,6 +405,13 @@ def read_root():
     return FileResponse("static/index.html")
 
 
+@app.get("/health")
+@app.head("/health")
+def health_check():
+    """Endpoint for UptimeRobot to ping and keep the server awake."""
+    return {"status": "ok"}
+
+
 @app.get("/api/models")
 def list_models():
     models = router.registry.list_models()
