@@ -30,7 +30,7 @@ COPY --from=backend-build /usr/local/bin /usr/local/bin
 # Copy application source
 COPY llm_manager/ ./llm_manager/
 COPY app.py main.py ./
-COPY static/ ./static/
+# COPY static/ ./static/
 
 # Create required directories
 RUN mkdir -p static rag_vectorstore mem0_db logs

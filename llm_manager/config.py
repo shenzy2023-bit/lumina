@@ -29,7 +29,8 @@ class Config:
                     cls.ANTHROPIC_API_KEY = data.get("anthropic_api_key", cls.ANTHROPIC_API_KEY)
                     cls.OPENROUTER_API_KEY = data.get("openrouter_api_key", cls.OPENROUTER_API_KEY)
             except Exception as e:
-                pass
+                import logging
+                logging.getLogger(__name__).error(f"Ayarlar yuklenemedi: {e}")
         
         # Initialize API Key Pools
         from llm_manager.core.api_key_manager import ApiKeyManager
@@ -59,7 +60,8 @@ class Config:
             with open(SETTINGS_FILE, "w", encoding="utf-8") as f:
                 json.dump(data, f, indent=4)
         except Exception as e:
-            pass
+            import logging
+            logging.getLogger(__name__).error(f"Ayarlar kaydedilemedi: {e}")
             
     @classmethod
     def set_models_dir(cls, path: str):

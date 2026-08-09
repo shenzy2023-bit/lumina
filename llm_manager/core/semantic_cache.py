@@ -86,11 +86,14 @@ class SemanticCacheManager:
             return None
             
         try:
+            from qdrant_client.models import Filter, FieldCondition, MatchValue
+            search_filter = Filter(must=[FieldCondition(key="model_name", match=MatchValue(value=model_name))])
+            
             results = self.qclient.search(
                 collection_name=self.COLLECTION_NAME,
                 query_vector=vector,
                 limit=1,
-                # Ensure model matches roughly, or don't care (semantic cache is semantic)
+                query_filter=search_filter
             )
             
             if results and len(results) > 0:

@@ -102,7 +102,7 @@ class BrowserAgent:
             logger.error(f"ChatOllama (browser-use) yüklenemedi: {e}")
             return None
 
-    async def _run_agent(self, task: str):
+    async def run(self, task: str):
         keys = []
         is_native_gemini = False
         
@@ -171,11 +171,4 @@ class BrowserAgent:
             logger.error(f"BrowserAgent hatası: {e}")
             return f"Browser Agent hatası: {str(e)}"
             
-    def run_sync(self, task: str):
-        """Senkron ortamlardan asenkron browser-use çağırmak için. 
-        Otonom ajanın işi bitene kadar bekler ve sonucu döndürür."""
-        try:
-            return asyncio.run(self._run_agent(task))
-        except Exception as e:
-            logger.error(f"BrowserAgent senkron çalışma hatası: {e}")
-            return f"Browser Agent hatası: {e}"
+

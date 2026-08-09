@@ -167,6 +167,18 @@ class RAGManager:
             return {"status": "error", "message": "Dosyadan metin çıkarılamadı."}
 
         file_hash = hashlib.md5(content).hexdigest()
+        
+        for meta in self._doc_meta.values():
+            if meta.get("hash") == file_hash and meta.get("user_id") == user_id:
+                logger.info(f"RAG: '{filename}' zaten yüklü (hash eşleşti).")
+                return {
+                    "status": "ok",
+                    "doc_id": meta["doc_id"],
+                    "filename": filename,
+                    "chunks": meta.get("chunk_count", 0),
+                    "message": "Dosya zaten bilgi tabanında mevcut."
+                }
+        
         doc_id = str(uuid.uuid4())
 
         chunks = self._chunk(text)

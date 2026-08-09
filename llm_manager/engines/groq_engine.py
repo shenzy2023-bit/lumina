@@ -3,13 +3,14 @@ from groq import Groq
 from llm_manager.engines.base_engine import BaseEngine
 from llm_manager.config import Config
 
+from llm_manager.core.api_key_manager import ApiKeyManager
+
 logger = logging.getLogger(__name__)
 
 class GroqEngine(BaseEngine):
     def __init__(self, model_name: str, model_path: str):
         super().__init__(model_path)
         self.groq_model_id = model_name.replace("groq/", "")
-        self.client = Groq(api_key=Config.GROQ_API_KEY)
 
     def load_model(self) -> None:
         logger.info(f"GroqEngine: Bağlantı kuruluyor -> {self.groq_model_id}")
@@ -17,20 +18,36 @@ class GroqEngine(BaseEngine):
 
     def generate(self, messages: list, max_new_tokens: int = 256, **kwargs) -> str:
         logger.info(f"GroqEngine: Üretim başlatılıyor (max_new_tokens={max_new_tokens})...")
-        try:
-            # Sistem promptunu listeye düzgün şekilde formatlayalım
-            formatted_messages = [{"role": msg["role"], "content": msg["content"]} for msg in messages]
-            
-            chat_completion = self.client.chat.completions.create(
-                messages=formatted_messages,
-                model=self.groq_model_id,
-                max_tokens=max_new_tokens,
-                temperature=kwargs.get("temperature", 0.7),
-            )
-            return chat_completion.choices[0].message.content
-        except Exception as e:
-            logger.error(f"GroqEngine API Hatası: {e}")
-            raise RuntimeError(f"Groq motoru ile üretim başarısız: {e}")
+        manager = ApiKeyManager.get_instance()
+        max_attempts = max(3, len(manager.pools.get("groq", [])))
+        last_error = None
+        
+        formatted_messages = [{"role": msg["role"], "content": msg["content"]} for msg in messages]
+
+        for attempt in range(max_attempts):
+            with manager.checkout_key("groq") as key:
+                if not key:
+                    raise RuntimeError("Groq API anahtarı bulunamadı.")
+                try:
+                    client = Groq(api_key=key)
+                    chat_completion = client.chat.completions.create(
+                        messages=formatted_messages,
+                        model=self.groq_model_id,
+                        max_tokens=max_new_tokens,
+                        temperature=kwargs.get("temperature", 0.7),
+                    )
+                    return chat_completion.choices[0].message.content
+                except Exception as e:
+                    last_error = e
+                    err_msg = str(e).lower()
+                    if "429" in err_msg or "quota" in err_msg:
+                        logger.warning(f"Groq Rate Limit yedi, diger anahtara geciliyor: {e}")
+                        manager.set_key_cooldown("groq", key, 60)
+                        continue
+                    else:
+                        raise RuntimeError(f"Groq motoru ile üretim başarısız: {e}")
+                        
+        raise RuntimeError(f"Tüm Groq API anahtarları tükendi. Son hata: {last_error}")
 
     def unload(self) -> None:
         logger.info(f"GroqEngine: Kapatılıyor -> {self.groq_model_id}")

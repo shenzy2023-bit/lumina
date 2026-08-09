@@ -107,7 +107,7 @@ class GeminiEngine(BaseEngine):
                     )
                     
                     # Run the synchronous generator in a thread pool to avoid blocking the event loop
-                    loop = asyncio.get_event_loop()
+                    loop = asyncio.get_running_loop()
                     
                     def get_stream():
                         return client.models.generate_content_stream(

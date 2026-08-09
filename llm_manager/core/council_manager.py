@@ -58,8 +58,7 @@ class CouncilManager:
                     member_messages.insert(0, {"role": "system", "content": f"[GÖREV VE ROL]: {role_prompt}"})
             
             try:
-                router._switch_model(model_name)
-                engine = router.active_engine
+                engine = router.get_engine(model_name)
                 has_stream = hasattr(engine, "stream_generate")
                 
                 full_member_response = ""
@@ -69,7 +68,7 @@ class CouncilManager:
                         yield f"data: {json.dumps({'chunk': chunk, 'done': False})}\n\n"
                         await asyncio.sleep(0)
                 else:
-                    loop = asyncio.get_event_loop()
+                    loop = asyncio.get_running_loop()
                     full_member_response = await loop.run_in_executor(
                         None,
                         lambda m=model_name, msgs=member_messages: router.generate(
@@ -123,8 +122,7 @@ class CouncilManager:
         # 3. Yargıç Çıktısını Üret
         final_full = full_context_for_judge + judge_tag_start
         try:
-            router._switch_model(judge_model)
-            engine = router.active_engine
+            engine = router.get_engine(judge_model)
             has_stream = hasattr(engine, "stream_generate")
             
             final_response = ""
@@ -135,7 +133,7 @@ class CouncilManager:
                     yield f"data: {json.dumps({'chunk': chunk, 'done': False})}\n\n"
                     await asyncio.sleep(0)
             else:
-                loop = asyncio.get_event_loop()
+                loop = asyncio.get_running_loop()
                 final_response = await loop.run_in_executor(
                     None,
                     lambda: router.generate(
@@ -196,7 +194,6 @@ class CouncilManager:
                     member_messages.insert(0, {"role": "system", "content": f"[GÖREV VE ROL]: {role_prompt}"})
                     
             try:
-                router._switch_model(model_name)
                 resp = router.generate(
                     messages=member_messages,
                     model_name=model_name,
@@ -227,7 +224,6 @@ class CouncilManager:
         )
 
         try:
-            router._switch_model(judge_model)
             final_resp = router.generate(
                 messages=[{"role": "user", "content": judge_prompt}],
                 model_name=judge_model,

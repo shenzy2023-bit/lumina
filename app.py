@@ -357,7 +357,7 @@ async def _generate_response(request: ChatRequest, dict_messages: list) -> str:
     last_user_msg = next((m for m in reversed(dict_messages) if m["role"] == "user"), None)
 
     if request.agent_mode:
-        return browser_agent.run_sync(last_user_msg["content"] if last_user_msg else "")
+        return await browser_agent.run(last_user_msg["content"] if last_user_msg else "")
     else:
         response = router.generate(
             messages=dict_messages,
@@ -406,7 +406,7 @@ def read_root():
 @app.head("/health")
 def health_check():
     """Endpoint for UptimeRobot to ping and keep the server awake."""
-    return {"status": "ok"}
+    return {"status": "ok", "version": "2.0.0"}
 
 
 @app.get("/api/models")
@@ -480,8 +480,11 @@ async def chat(request: ChatRequest, background_tasks: BackgroundTasks, http_req
             response_text = "🚨 **HATA:** Model boş cevap döndürdü. Context penceresi aşılmış olabilir."
 
         # Session management
-        session_id = request.session_id
-        if not session_id:
+        if request.session_id:
+            session_id = request.session_id
+            if not session_manager.add_interaction(session_id, last_user_content, response_text, user_id=user_id, model_name=request.model_name, access_token=access_token):
+                raise HTTPException(status_code=404, detail="Oturum bulunamadı veya seçili modele ait değil.")
+        else:
             title = last_user_content[:40] + "..." if len(last_user_content) > 40 else last_user_content
             if not title.strip():
                 title = "Yeni Sohbet"
@@ -490,13 +493,7 @@ async def chat(request: ChatRequest, background_tasks: BackgroundTasks, http_req
             if request.is_council_mode and request.judge_model:
                 session_model = "Council: " + request.judge_model
                 
-        if request.session_id:
-            session_id = request.session_id
-            if not session_manager.add_interaction(session_id, last_user_content, response_text, user_id=user_id, model_name=request.model_name, access_token=access_token):
-                raise HTTPException(status_code=404, detail="Oturum bulunamadı veya seçili modele ait değil.")
-        else:
-            title_guess = last_user_content[:30] + "..." if last_user_content else "Yeni Oturum"
-            session_id = session_manager.create_session(session_model, title_guess, last_user_content, response_text, user_id=user_id, access_token=access_token)
+            session_id = session_manager.create_session(session_model, title, last_user_content, response_text, user_id=user_id, access_token=access_token)
             if not session_id:
                 raise HTTPException(status_code=503, detail="Oturum kaydedilemedi.")
 
@@ -714,13 +711,15 @@ async def speech_to_text(audio: UploadFile = File(...)):
 
         try:
             # Use Groq API
+            import httpx
             url = "https://api.groq.com/openai/v1/audio/transcriptions"
             headers = {"Authorization": f"Bearer {Config.GROQ_API_KEY}"}
             
-            with open(tmp_path, "rb") as f:
-                files = {"file": (os.path.basename(tmp_path), f)}
-                data = {"model": "whisper-large-v3", "language": "tr"}
-                response = requests.post(url, headers=headers, files=files, data=data)
+            async with httpx.AsyncClient() as client:
+                with open(tmp_path, "rb") as f:
+                    files = {"file": (os.path.basename(tmp_path), f)}
+                    data = {"model": "whisper-large-v3", "language": "tr"}
+                    response = await client.post(url, headers=headers, files=files, data=data)
             
             if response.status_code == 200:
                 result = response.json()
@@ -728,6 +727,7 @@ async def speech_to_text(audio: UploadFile = File(...)):
             else:
                 logger.error(f"Groq API Error: {response.text}")
                 raise Exception(f"Groq API Error: {response.status_code}")
+
                 
         finally:
             os.unlink(tmp_path)
@@ -881,9 +881,6 @@ def get_logs():
         return {"logs": f"Log okuma hatası: {str(e)}"}
 
 
-@app.get("/health")
-def health_check():
-    return {"status": "ok", "version": "2.0.0"}
 
 
 if __name__ == "__main__":
