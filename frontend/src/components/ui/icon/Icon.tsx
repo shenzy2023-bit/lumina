@@ -17,7 +17,7 @@ const Icon: FC<IconProps> = ({
   return (
     <IconElement
       className={cn(
-        color && !disabled ? `text-${color}` : 'text-primary',
+        color && !disabled ? `text-${color}` : 'text-current',
         disabled && 'cursor-default text-muted/50',
         className,
         size === 'xxs' && 'size-3',

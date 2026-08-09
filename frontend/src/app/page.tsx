@@ -36,7 +36,7 @@ export default function Home() {
 
   return (
     <Suspense fallback={<div>Loading...</div>}>
-      <div className="flex h-screen w-full overflow-hidden bg-background/80">
+      <div className="flex h-[100dvh] w-full overflow-hidden bg-background/80">
         <Sidebar />
         <ChatArea />
       </div>

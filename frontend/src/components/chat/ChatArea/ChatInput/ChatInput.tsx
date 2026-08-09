@@ -151,12 +151,12 @@ const ChatInput = () => {
                   handleSubmit()
                 }
               }}
-              className="w-full border border-accent bg-primaryAccent px-4 text-sm text-primary focus:border-accent"
+              className="w-full border border-accent bg-primaryAccent px-4 text-base text-primary focus:border-accent"
               disabled={isStreaming}
               ref={chatInputRef}
             />
 
-            <div className="flex gap-1 mb-1">
+            <div className="flex shrink-0 gap-1 mb-1">
               {/* Voice Controls (STT mic + TTS speaker) */}
               <VoiceControls
                 onTranscript={(text) => setInputMessage(prev => prev ? `${prev} ${text}` : text)}
