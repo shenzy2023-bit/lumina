@@ -571,9 +571,8 @@ async def chat_stream(request: ChatRequest, background_tasks: BackgroundTasks, h
             is_cacheable = (
                 not request.agent_mode and
                 not request.image_mode and
-                not request.file_mode and
-                not request.yt_mode and
-                not request.web_mode and
+                not request.web_search and
+                not request.use_rag and
                 len(dict_messages) <= 2
             )
             
