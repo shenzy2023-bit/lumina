@@ -433,10 +433,10 @@ def system_stats():
 
 @app.get("/api/model/status")
 def model_status():
-    """Returns which model is currently loaded in memory."""
+    """Returns which model is currently loaded in memory (Stateless in cloud)."""
     return {
-        "active_model": router.active_model_name,
-        "active_engine": type(router.active_engine).__name__ if router.active_engine else None,
+        "active_model": "Stateless (Cloud)",
+        "active_engine": "Dynamic",
     }
 
 
