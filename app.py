@@ -43,7 +43,7 @@ from llm_manager.core.crawler_manager import CrawlerManager
 from llm_manager.core.rag_manager import RAGManager
 from llm_manager.core.system_monitor import get_system_stats
 from llm_manager.core.council_manager import CouncilManager
-
+from llm_manager.core.semantic_cache import SemanticCacheManager
 # ─── Logging ──────────────────────────────────────────────────────────────────
 logging.basicConfig(
     level=logging.INFO,
@@ -568,35 +568,65 @@ async def chat_stream(request: ChatRequest, background_tasks: BackgroundTasks, h
                 yield f"data: {json.dumps({'chunk': '', 'done': True, 'session_id': session_id})}\n\n"
                 return # End stream generator for council mode
 
-            # Get an independent engine instance (Stateless & Lock-free)
-            engine = router.get_engine(request.model_name)
+            is_cacheable = (
+                not request.agent_mode and
+                not request.image_mode and
+                not request.file_mode and
+                not request.yt_mode and
+                not request.web_mode and
+                len(dict_messages) <= 2
+            )
+            
+            cached_response = None
+            if is_cacheable and last_user_content:
+                cached_response = SemanticCacheManager.get_instance().check_cache(last_user_content, request.model_name)
 
-            # Try native streaming if available
-            has_stream = hasattr(engine, "stream_generate")
-
-            if has_stream and not request.agent_mode:
-                async for chunk in engine.stream_generate(dict_messages, max_new_tokens=request.max_tokens, temperature=request.temperature):
-                    full_response += chunk
-                    yield f"data: {json.dumps({'chunk': chunk, 'done': False})}\n\n"
-                    await asyncio.sleep(0)
-            else:
-                # Fallback: run blocking call in threadpool, yield full response at once
-                loop = asyncio.get_event_loop()
-                full_response = await loop.run_in_executor(
-                    None,
-                    lambda: router.generate(
-                        messages=dict_messages,
-                        model_name=request.model_name,
-                        max_new_tokens=request.max_tokens,
-                        temperature=request.temperature
-                    )
-                )
-                # Simulate streaming for better UX
-                words = full_response.split(" ")
+            if cached_response:
+                words = cached_response.split(" ")
                 for i in range(0, len(words), 3):
                     chunk = " ".join(words[i:i+3]) + " "
+                    full_response += chunk
                     yield f"data: {json.dumps({'chunk': chunk, 'done': False})}\n\n"
                     await asyncio.sleep(0.01)
+            else:
+                # Get an independent engine instance (Stateless & Lock-free)
+                engine = router.get_engine(request.model_name)
+    
+                # Try native streaming if available
+                has_stream = hasattr(engine, "stream_generate")
+    
+                if has_stream and not request.agent_mode:
+                    async for chunk in engine.stream_generate(dict_messages, max_new_tokens=request.max_tokens, temperature=request.temperature):
+                        full_response += chunk
+                        yield f"data: {json.dumps({'chunk': chunk, 'done': False})}\n\n"
+                        await asyncio.sleep(0)
+                else:
+                    # Fallback: run blocking call in threadpool, yield full response at once
+                    loop = asyncio.get_event_loop()
+                    fallback_response = await loop.run_in_executor(
+                        None,
+                        lambda: router.generate(
+                            messages=dict_messages,
+                            model_name=request.model_name,
+                            max_new_tokens=request.max_tokens,
+                            temperature=request.temperature
+                        )
+                    )
+                    # Simulate streaming for better UX
+                    words = fallback_response.split(" ")
+                    for i in range(0, len(words), 3):
+                        chunk = " ".join(words[i:i+3]) + " "
+                        full_response += chunk
+                        yield f"data: {json.dumps({'chunk': chunk, 'done': False})}\n\n"
+                        await asyncio.sleep(0.01)
+                        
+                if is_cacheable and last_user_content and full_response:
+                    background_tasks.add_task(
+                        SemanticCacheManager.get_instance().add_to_cache,
+                        last_user_content,
+                        full_response,
+                        request.model_name
+                    )
 
             if request.image_mode:
                 full_response = await _process_image_mode(full_response)
