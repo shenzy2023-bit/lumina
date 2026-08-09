@@ -78,6 +78,8 @@ interface Store {
   setPinnedItems: (items: PinnedItem[]) => void
   attachedFiles: { name: string; content: string }[]
   setAttachedFiles: (files: { name: string; content: string }[] | ((prev: { name: string; content: string }[]) => { name: string; content: string }[])) => void
+  attachedImages: { name: string; dataUrl: string }[]
+  setAttachedImages: (images: { name: string; dataUrl: string }[] | ((prev: { name: string; dataUrl: string }[]) => { name: string; dataUrl: string }[])) => void
   isFastMode: boolean
   setIsFastMode: (isFastMode: boolean) => void
   isWebSearch: boolean
@@ -94,8 +96,6 @@ interface Store {
   setIsReasoning: (val: boolean) => void
   isMem0: boolean
   setIsMem0: (val: boolean) => void
-  isOpenInterpreter: boolean
-  setIsOpenInterpreter: (isOpenInterpreter: boolean) => void
   isMobileSidebarOpen: boolean
   setIsMobileSidebarOpen: (isOpen: boolean) => void
   isRag: boolean
@@ -174,6 +174,11 @@ export const useStore = create<Store>()(
         set((state) => ({
           attachedFiles: typeof files === 'function' ? files(state.attachedFiles) : files
         })),
+      attachedImages: [],
+      setAttachedImages: (images) =>
+        set((state) => ({
+          attachedImages: typeof images === 'function' ? images(state.attachedImages) : images
+        })),
       isFastMode: false,
       setIsFastMode: (isFastMode) => set(() => ({ isFastMode })),
       isWebSearch: false,
@@ -190,8 +195,6 @@ export const useStore = create<Store>()(
       setIsReasoning: (val) => set(() => ({ isReasoning: val })),
       isMem0: true,
       setIsMem0: (val) => set(() => ({ isMem0: val })),
-      isOpenInterpreter: false,
-      setIsOpenInterpreter: (isOpenInterpreter) => set(() => ({ isOpenInterpreter })),
       isMobileSidebarOpen: false,
       setIsMobileSidebarOpen: (isOpen) => set(() => ({ isMobileSidebarOpen: isOpen })),
       isRag: false,

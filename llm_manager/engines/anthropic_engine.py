@@ -29,9 +29,32 @@ class AnthropicEngine(BaseEngine):
         
         for msg in messages:
             if msg["role"] == "system":
-                system_prompt += msg["content"] + "\n"
+                if isinstance(msg["content"], list):
+                    system_prompt += "".join([c.get("text", "") for c in msg["content"] if c.get("type") == "text"]) + "\n"
+                else:
+                    system_prompt += msg["content"] + "\n"
             else:
-                anthropic_messages.append({"role": msg["role"], "content": msg["content"]})
+                if isinstance(msg["content"], list):
+                    formatted_content = []
+                    for c in msg["content"]:
+                        if c.get("type") == "text":
+                            formatted_content.append({"type": "text", "text": c.get("text", "")})
+                        elif c.get("type") == "image_url":
+                            url = c.get("image_url", {}).get("url", "")
+                            if url.startswith("data:") and ";base64," in url:
+                                mime, b64 = url.split(";base64,")
+                                mime = mime.replace("data:", "")
+                                formatted_content.append({
+                                    "type": "image",
+                                    "source": {
+                                        "type": "base64",
+                                        "media_type": mime,
+                                        "data": b64
+                                    }
+                                })
+                    anthropic_messages.append({"role": msg["role"], "content": formatted_content})
+                else:
+                    anthropic_messages.append({"role": msg["role"], "content": msg["content"]})
         
         params = {
             "model": self.anthropic_model_id,

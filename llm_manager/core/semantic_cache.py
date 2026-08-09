@@ -1,7 +1,8 @@
 import os
 import json
 import logging
-import requests
+import httpx
+import asyncio
 import uuid
 from typing import Optional
 from qdrant_client import QdrantClient
@@ -43,7 +44,7 @@ class SemanticCacheManager:
             logger.error(f"Semantic Cache Qdrant bağlantı hatası: {e}")
             self.enabled = False
 
-    def _get_embedding(self, text: str) -> Optional[list]:
+    async def _get_embedding(self, text: str) -> Optional[list]:
         manager = ApiKeyManager.get_instance()
         max_attempts = max(3, len(manager.pools.get("gemini", [])))
         
@@ -59,29 +60,31 @@ class SemanticCacheManager:
                             "parts": [{"text": text}]
                         }
                     }
-                    res = requests.post(url, json=payload)
-                    data = res.json()
-                    
-                    if "error" in data:
-                        err_msg = str(data["error"]).lower()
-                        if "429" in err_msg or "quota" in err_msg or "exhausted" in err_msg:
-                            logger.warning("Semantic Cache Embedding sırasında Rate Limit yedi, diğer anahtara geçiliyor...")
-                            manager.set_key_cooldown("gemini", key, 60)
-                            continue
-                        logger.error(f"Embedding API Error: {data['error']}")
-                        return None
+                    async with httpx.AsyncClient() as client:
+                        res = await client.post(url, json=payload, timeout=10.0)
+                        res.raise_for_status()
+                        data = res.json()
                         
-                    return data["embedding"]["values"]
+                        if "error" in data:
+                            err_msg = str(data["error"]).lower()
+                            if "429" in err_msg or "quota" in err_msg or "exhausted" in err_msg:
+                                logger.warning("Semantic Cache Embedding sırasında Rate Limit yedi, diğer anahtara geçiliyor...")
+                                manager.set_key_cooldown("gemini", key, 60)
+                                continue
+                            logger.error(f"Embedding API Error: {data['error']}")
+                            return None
+                            
+                        return data["embedding"]["values"]
                 except Exception as e:
                     logger.error(f"Embedding oluşturma hatası: {e}")
                     return None
         return None
 
-    def check_cache(self, user_message: str, model_name: str) -> Optional[str]:
+    async def check_cache(self, user_message: str, model_name: str) -> Optional[str]:
         if not self.enabled:
             return None
             
-        vector = self._get_embedding(user_message)
+        vector = await self._get_embedding(user_message)
         if not vector:
             return None
             
@@ -89,12 +92,13 @@ class SemanticCacheManager:
             from qdrant_client.models import Filter, FieldCondition, MatchValue
             search_filter = Filter(must=[FieldCondition(key="model_name", match=MatchValue(value=model_name))])
             
-            results = self.qclient.search(
+            loop = asyncio.get_running_loop()
+            results = await loop.run_in_executor(None, lambda: self.qclient.search(
                 collection_name=self.COLLECTION_NAME,
                 query_vector=vector,
                 limit=1,
                 query_filter=search_filter
-            )
+            ))
             
             if results and len(results) > 0:
                 best_match = results[0]
@@ -106,17 +110,18 @@ class SemanticCacheManager:
             logger.error(f"Semantic Cache arama hatası: {e}")
             return None
 
-    def add_to_cache(self, user_message: str, assistant_response: str, model_name: str):
+    async def add_to_cache(self, user_message: str, assistant_response: str, model_name: str):
         if not self.enabled:
             return
             
-        vector = self._get_embedding(user_message)
+        vector = await self._get_embedding(user_message)
         if not vector:
             return
             
         try:
             point_id = str(uuid.uuid4())
-            self.qclient.upsert(
+            loop = asyncio.get_running_loop()
+            await loop.run_in_executor(None, lambda: self.qclient.upsert(
                 collection_name=self.COLLECTION_NAME,
                 points=[
                     PointStruct(
@@ -129,7 +134,7 @@ class SemanticCacheManager:
                         }
                     )
                 ]
-            )
+            ))
             logger.info("Semantic Cache'e yeni cevap eklendi.")
         except Exception as e:
             logger.error(f"Semantic Cache ekleme hatası: {e}")

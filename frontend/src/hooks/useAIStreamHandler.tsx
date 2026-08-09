@@ -29,7 +29,6 @@ const useAIChatStreamHandler = () => {
   const selectedModel2 = useStore((state) => state.selectedModel2)
   const temperature = useStore((state) => state.temperature)
   const persona = useStore((state) => state.persona)
-  const isOpenInterpreter = useStore((state) => state.isOpenInterpreter)
   const isAgentMode = useStore((state) => state.isAgentMode)
   const isMem0 = useStore((state) => state.isMem0)
   const isRag = useStore((state) => state.isRag)
@@ -89,10 +88,14 @@ const useAIChatStreamHandler = () => {
         }
         const sysPrompt = systemPromptMap[persona] || undefined
 
+        const attachedImagesStore = useStore.getState().attachedImages
+        const attachedImagesPayload = attachedImagesStore.length > 0 ? attachedImagesStore.map(img => img.dataUrl) : undefined
+
         const requestData = {
           model_name: selectedModel,
           messages: messagesToSend,
           max_tokens: 4096,
+          attached_images: attachedImagesPayload,
           fast_mode: isFastMode,
           web_search: isWebSearch,
           image_mode: isImageMode,
@@ -257,7 +260,7 @@ const useAIChatStreamHandler = () => {
       addMessage, setMessages, setIsStreaming, setStreamingErrorMessage, focusChatInput,
       selectedModel, selectedModel2, sessionId, setSessionId,
       isFastMode, isWebSearch, isImageMode, isHumanizer, isPromptEnhancer,
-      isGrammarChecker, isReasoning, isCompareMode, isOpenInterpreter,
+      isGrammarChecker, isReasoning, isCompareMode,
       isMem0, isRag, isAgentMode, temperature, persona,
       isCouncilMode, councilMembers, judgeModel
     ]

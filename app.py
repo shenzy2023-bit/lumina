@@ -9,12 +9,12 @@ import base64
 import io
 import traceback
 import ipaddress
-from typing import List, Dict, Any, Optional, AsyncGenerator
+from typing import List, Dict, Any, Optional, AsyncGenerator, Union
 
-from fastapi import FastAPI, HTTPException, BackgroundTasks, Request, UploadFile, File, Form
+from fastapi import FastAPI, HTTPException, BackgroundTasks, Request, UploadFile, File, Form, Request
 from fastapi.responses import StreamingResponse, JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from starlette.responses import Response
 
 # Optional: slowapi for rate limiting (graceful degradation if not installed)
@@ -25,7 +25,13 @@ try:
     limiter = Limiter(key_func=get_remote_address)
     RATE_LIMIT_ENABLED = True
 except ImportError:
-    limiter = None
+    # Dummy limiter decorator for graceful degradation
+    class DummyLimiter:
+        def limit(self, limit_value):
+            def decorator(func):
+                return func
+            return decorator
+    limiter = DummyLimiter()
     RATE_LIMIT_ENABLED = False
 
 from duckduckgo_search import DDGS
@@ -45,13 +51,27 @@ from llm_manager.core.system_monitor import get_system_stats
 from llm_manager.core.council_manager import CouncilManager
 from llm_manager.core.semantic_cache import SemanticCacheManager
 # ─── Logging ──────────────────────────────────────────────────────────────────
+class JSONFormatter(logging.Formatter):
+    def format(self, record):
+        log_obj = {
+            "timestamp": self.formatTime(record),
+            "level": record.levelname,
+            "logger": record.name,
+            "message": record.getMessage(),
+        }
+        if record.exc_info:
+            log_obj["exception"] = self.formatException(record.exc_info)
+        return json.dumps(log_obj, ensure_ascii=False)
+
+file_handler = logging.FileHandler("app.log", encoding="utf-8")
+file_handler.setFormatter(JSONFormatter())
+
+stream_handler = logging.StreamHandler()
+stream_handler.setFormatter(JSONFormatter())
+
 logging.basicConfig(
     level=logging.INFO,
-    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
-    handlers=[
-        logging.FileHandler("app.log", encoding="utf-8"),
-        logging.StreamHandler()
-    ]
+    handlers=[file_handler, stream_handler]
 )
 logger = logging.getLogger(__name__)
 
@@ -90,10 +110,17 @@ rag_manager = RAGManager.get_instance()
 
 class Message(BaseModel):
     role: str
-    content: str
+    content: Union[str, List[Dict[str, Any]]]
+
+    @field_validator('content')
+    @classmethod
+    def validate_content_length(cls, v):
+        if isinstance(v, str) and len(v) > 100000:
+            raise ValueError("Mesaj içeriği 100.000 karakteri aşamaz.")
+        return v
 
 class ChatRequest(BaseModel):
-    messages: List[Message]
+    messages: List[Message] = Field(max_length=50)
     model_name: str
     session_id: Optional[str] = ""
     user_id: Optional[str] = "default_user"
@@ -115,6 +142,7 @@ class ChatRequest(BaseModel):
     is_council_mode: bool = False
     council_members: List[dict] = Field(default_factory=list)
     judge_model: Optional[str] = None
+    attached_images: Optional[List[str]] = None
 
 class RenameSessionRequest(BaseModel):
     name: str
@@ -135,6 +163,42 @@ class SettingsRequest(BaseModel):
 
 class BranchRequest(BaseModel):
     run_index: int
+
+# ─── Events & Middleware ───────────────────────────────────────────────────────
+
+@app.on_event("startup")
+async def startup_event():
+    logger.info("Uygulama başlatılıyor...")
+    try:
+        SemanticCacheManager.get_instance()
+        RAGManager.get_instance()
+        logger.info("Tüm bileşenler hazır.")
+    except Exception as e:
+        logger.error(f"Startup hatası: {e}")
+
+@app.on_event("shutdown")
+async def shutdown_event():
+    logger.info("Uygulama kapatılıyor...")
+
+import uuid
+@app.middleware("http")
+async def add_request_id(request: Request, call_next):
+    request_id = str(uuid.uuid4())[:8]
+    response = await call_next(request)
+    response.headers["X-Request-ID"] = request_id
+    return response
+
+@app.get("/api/health")
+async def health_check():
+    return {
+        "status": "ok",
+        "version": "3.0.0",
+        "components": {
+            "semantic_cache": SemanticCacheManager.get_instance().enabled if SemanticCacheManager._instance else False,
+            "rag": True,
+            "models_loaded": len(registry.list_models())
+        }
+    }
 
 # ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -247,7 +311,8 @@ async def _apply_auto_triggers(dict_messages: list, request: ChatRequest) -> Non
     yt_match = re.search(r'(?:v=|youtu\.be/|youtube\.com/embed/)([^&?]+)', last_user_msg["content"])
     if yt_match:
         try:
-            transcript = YouTubeTranscriptApi.get_transcript(yt_match.group(1), languages=["tr", "en"])
+            loop = asyncio.get_running_loop()
+            transcript = await loop.run_in_executor(None, lambda: YouTubeTranscriptApi.get_transcript(yt_match.group(1), languages=["tr", "en"]))
             text = " ".join([t["text"] for t in transcript])
             last_user_msg["content"] += (
                 f"\n\n[SİSTEM: YouTube altyazısı:\n{text[:5000]}]"
@@ -258,14 +323,15 @@ async def _apply_auto_triggers(dict_messages: list, request: ChatRequest) -> Non
     # 2. Fact-checker
     if any(kw in content_lower for kw in ["doğrula", "fact-check", "teyit et"]):
         try:
-            results = DDGS().text(last_user_msg["content"], max_results=2)
+            loop = asyncio.get_running_loop()
+            results = await loop.run_in_executor(None, lambda: DDGS().text(last_user_msg["content"], max_results=2))
             if results:
                 ctx = "Aşağıdaki internet sonuçlarını kullanarak doğruluk kontrolü yap:\n"
                 for r in results:
                     ctx += f"- {r.get('body', '')}\n"
                 last_user_msg["content"] += f"\n\n[SİSTEM BAĞLAMI: {ctx}]"
-        except Exception:
-            pass
+        except Exception as e:
+            logger.error(f"Fact-check error: {e}")
 
     # 3. Code reviewer
     if "```" in last_user_msg["content"] and any(kw in content_lower for kw in ["incele", "hata", "review"]):
@@ -304,7 +370,8 @@ async def _apply_auto_triggers(dict_messages: list, request: ChatRequest) -> Non
     if request.web_search:
         query = last_user_msg["content"]
         try:
-            results = DDGS().text(query, max_results=3)
+            loop = asyncio.get_running_loop()
+            results = await loop.run_in_executor(None, lambda: DDGS().text(query, max_results=3))
             if results:
                 search_context = "Aşağıdaki güncel internet arama sonuçlarını kullanarak kullanıcının sorusunu yanıtla:\n\n"
                 urls_to_crawl = []
@@ -334,6 +401,13 @@ async def _apply_auto_triggers(dict_messages: list, request: ChatRequest) -> Non
             "content": "Sen hızlı bir asistansın. Yanıtlarını çok kısa, öz ve doğrudan ver."
         })
 
+    # 8. Attached Images (Vision)
+    if request.attached_images:
+        last_user_msg["content"] = [
+            {"type": "text", "text": last_user_msg["content"]},
+            *[{"type": "image_url", "image_url": {"url": img}} for img in request.attached_images]
+        ]
+
 
 def _is_public_http_url(url: str | None) -> bool:
     """Reject non-HTTP, localhost and literal private-network crawl targets."""
@@ -352,6 +426,17 @@ def _is_public_http_url(url: str | None) -> bool:
         return True
 
 
+def _validate_attached_images(request: ChatRequest) -> None:
+    if request.attached_images:
+        if len(request.attached_images) > 4:
+            raise HTTPException(status_code=400, detail="Bir mesaja en fazla 4 resim eklenebilir.")
+        for img in request.attached_images:
+            if not img.startswith("data:image/"):
+                raise HTTPException(status_code=400, detail="Geçersiz resim formatı. Yalnızca resim dosyaları desteklenir.")
+            if len(img) > 7000000:
+                raise HTTPException(status_code=413, detail="Resim boyutu 5MB'ı aşamaz.")
+
+
 async def _generate_response(request: ChatRequest, dict_messages: list) -> str:
     """Run the appropriate engine and return the final response."""
     last_user_msg = next((m for m in reversed(dict_messages) if m["role"] == "user"), None)
@@ -359,11 +444,15 @@ async def _generate_response(request: ChatRequest, dict_messages: list) -> str:
     if request.agent_mode:
         return await browser_agent.run(last_user_msg["content"] if last_user_msg else "")
     else:
-        response = router.generate(
-            messages=dict_messages,
-            model_name=request.model_name,
-            max_new_tokens=request.max_tokens,
-            temperature=request.temperature
+        loop = asyncio.get_running_loop()
+        response = await loop.run_in_executor(
+            None,
+            lambda: router.generate(
+                messages=dict_messages,
+                model_name=request.model_name,
+                max_new_tokens=request.max_tokens,
+                temperature=request.temperature
+            )
         )
         # Humanizer 2nd pass
         if request.humanizer and response:
@@ -443,13 +532,23 @@ def model_status():
 # ─── Main Chat Endpoint ────────────────────────────────────────────────────────
 
 @app.post("/api/chat")
+@limiter.limit("20/minute")
 async def chat(request: ChatRequest, background_tasks: BackgroundTasks, http_request: Request):
     logger.info(f"Chat isteği: Model={request.model_name}, Mesaj sayısı={len(request.messages)}")
 
     user_id, access_token = _session_identity(http_request)
     request.user_id = user_id
+    
+    _validate_attached_images(request)
+    
     dict_messages = [{"role": m.role, "content": m.content} for m in request.messages]
-    last_user_content = request.messages[-1].content if request.messages else ""
+    
+    def _get_text_content(content) -> str:
+        if isinstance(content, list):
+            return " ".join(c.get("text", "") for c in content if c.get("type") == "text")
+        return str(content) if content else ""
+        
+    last_user_content = _get_text_content(request.messages[-1].content) if request.messages else ""
 
     # Build context (Mem0 + RAG + URL crawl)
     await _build_context(request, dict_messages)
@@ -510,14 +609,24 @@ async def chat(request: ChatRequest, background_tasks: BackgroundTasks, http_req
 # ─── Streaming Chat Endpoint ──────────────────────────────────────────────────
 
 @app.post("/api/chat/stream")
+@limiter.limit("20/minute")
 async def chat_stream(request: ChatRequest, background_tasks: BackgroundTasks, http_request: Request):
     """SSE streaming endpoint — sends tokens as they are generated."""
     logger.info(f"Stream isteği: Model={request.model_name}")
 
     user_id, access_token = _session_identity(http_request)
     request.user_id = user_id
+    
+    _validate_attached_images(request)
+    
     dict_messages = [{"role": m.role, "content": m.content} for m in request.messages]
-    last_user_content = request.messages[-1].content if request.messages else ""
+    
+    def _get_text_content(content) -> str:
+        if isinstance(content, list):
+            return " ".join(c.get("text", "") for c in content if c.get("type") == "text")
+        return str(content) if content else ""
+        
+    last_user_content = _get_text_content(request.messages[-1].content) if request.messages else ""
 
     await _build_context(request, dict_messages)
     await _apply_auto_triggers(dict_messages, request)
@@ -591,14 +700,14 @@ async def chat_stream(request: ChatRequest, background_tasks: BackgroundTasks, h
                 # Try native streaming if available
                 has_stream = hasattr(engine, "stream_generate")
     
-                if has_stream and not request.agent_mode:
+                if has_stream and not request.agent_mode and not request.image_mode:
                     async for chunk in engine.stream_generate(dict_messages, max_new_tokens=request.max_tokens, temperature=request.temperature):
                         full_response += chunk
                         yield f"data: {json.dumps({'chunk': chunk, 'done': False})}\n\n"
                         await asyncio.sleep(0)
                 else:
-                    # Fallback: run blocking call in threadpool, yield full response at once
-                    loop = asyncio.get_event_loop()
+                    # Fallback or image_mode: run blocking call in threadpool, yield full response at once
+                    loop = asyncio.get_running_loop()
                     fallback_response = await loop.run_in_executor(
                         None,
                         lambda: router.generate(
@@ -608,13 +717,14 @@ async def chat_stream(request: ChatRequest, background_tasks: BackgroundTasks, h
                             temperature=request.temperature
                         )
                     )
-                    # Simulate streaming for better UX
-                    words = fallback_response.split(" ")
-                    for i in range(0, len(words), 3):
-                        chunk = " ".join(words[i:i+3]) + " "
-                        full_response += chunk
-                        yield f"data: {json.dumps({'chunk': chunk, 'done': False})}\n\n"
-                        await asyncio.sleep(0.01)
+                    full_response += fallback_response
+                    if not request.image_mode:
+                        # Simulate streaming for better UX
+                        words = fallback_response.split(" ")
+                        for i in range(0, len(words), 3):
+                            chunk = " ".join(words[i:i+3]) + " "
+                            yield f"data: {json.dumps({'chunk': chunk, 'done': False})}\n\n"
+                            await asyncio.sleep(0.01)
                         
                 if is_cacheable and last_user_content and full_response:
                     background_tasks.add_task(
@@ -625,6 +735,10 @@ async def chat_stream(request: ChatRequest, background_tasks: BackgroundTasks, h
                     )
 
             if request.image_mode:
+                # Görüntü modunda önceki streamlenen chunk'ları önemsemiyoruz,
+                # çünkü zaten prompt text'i yield etmemeliydik, ancak yukarıdaki mantıkta is_cacheable veya fallback
+                # olarak stream simüle edildiğinde text gidebilir. Aslında image_mode'da stream kapalı olsa daha iyi.
+                # Burada sadece son url'yi gönderiyoruz.
                 full_response = await _process_image_mode(full_response)
                 yield f"data: {json.dumps({'chunk': full_response, 'done': False})}\n\n"
 
@@ -695,7 +809,6 @@ def rag_delete(doc_id: str, user_id: str = "default_user"):
 async def speech_to_text(audio: UploadFile = File(...)):
     """Convert uploaded audio to text using Groq Whisper API (zero local RAM)."""
     try:
-        import requests
         from llm_manager.config import Config
         import tempfile
 

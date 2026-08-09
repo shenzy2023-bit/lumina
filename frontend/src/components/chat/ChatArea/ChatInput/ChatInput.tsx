@@ -12,14 +12,15 @@ import VoiceControls from './VoiceControls'
 const ChatInput = () => {
   const { 
     chatInputRef, attachedFiles, setAttachedFiles,
+    attachedImages, setAttachedImages,
     isFastMode, setIsFastMode,
     isWebSearch, setIsWebSearch,
     isImageMode, setIsImageMode,
-    isOpenInterpreter, setIsOpenInterpreter,
     isCouncilMode, setIsCouncilMode,
     messages
   } = useStore()
   const fileInputRef = React.useRef<HTMLInputElement>(null)
+  const imageInputRef = React.useRef<HTMLInputElement>(null)
 
   const { handleStreamResponse, cancelStream } = useAIChatStreamHandler()
   const [inputMessage, setInputMessage] = useState('')
@@ -34,7 +35,7 @@ const ChatInput = () => {
   )
 
   const handleSubmit = async () => {
-    if (!inputMessage.trim() && attachedFiles.length === 0) return
+    if (!inputMessage.trim() && attachedFiles.length === 0 && attachedImages.length === 0) return
     const currentMessage = inputMessage
     setInputMessage('')
 
@@ -49,9 +50,11 @@ const ChatInput = () => {
 
     try {
       await handleStreamResponse(finalMessage)
-      setAttachedFiles([])
     } catch (error) {
       toast.error(`Error: ${error instanceof Error ? error.message : String(error)}`)
+    } finally {
+      setAttachedFiles([])
+      setAttachedImages([])
     }
   }
 
@@ -94,6 +97,35 @@ const ChatInput = () => {
     setAttachedFiles((prev) => prev.filter((_, i) => i !== indexToRemove))
   }
 
+  const handleImageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files
+    if (!files || files.length === 0) return
+    
+    Array.from(files).forEach((file) => {
+      if (!file.type.startsWith('image/')) {
+        toast.error(`${file.name} geçerli bir resim değil.`)
+        return
+      }
+      if (file.size > 5 * 1024 * 1024) {
+        toast.error(`${file.name} boyutu çok büyük (Maks 5MB).`)
+        return
+      }
+      
+      const reader = new FileReader()
+      reader.onload = (event) => {
+        const dataUrl = event.target?.result as string
+        setAttachedImages((prev) => [...prev, { name: file.name, dataUrl }])
+      }
+      reader.onerror = () => toast.error('Resim okunamadı.')
+      reader.readAsDataURL(file)
+    })
+    e.target.value = ''
+  }
+
+  const removeImage = (indexToRemove: number) => {
+    setAttachedImages((prev) => prev.filter((_, i) => i !== indexToRemove))
+  }
+
   return (
     <div className="relative mx-auto mb-1 flex w-full max-w-3xl flex-col items-center justify-center font-geist">
       {/* Attached Files */}
@@ -110,10 +142,28 @@ const ChatInput = () => {
           ))}
         </div>
       )}
+
+      {/* Attached Images */}
+      {attachedImages.length > 0 && (
+        <div className="flex w-full flex-wrap gap-2 pb-2 pl-14 pr-14">
+          {attachedImages.map((img, idx) => (
+            <div key={idx} className="relative w-16 h-16 rounded-md overflow-hidden border border-accent">
+              <img src={img.dataUrl} alt={img.name} className="object-cover w-full h-full" />
+              <button 
+                onClick={() => removeImage(idx)} 
+                className="absolute top-0.5 right-0.5 rounded-full bg-background/80 p-0.5 hover:text-red-400">
+                <Icon type="x" size="xs" />
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
       
       <div className="flex w-full items-end justify-center gap-x-2">
         <input type="file" ref={fileInputRef} onChange={handleFileChange} className="hidden"
           accept=".txt,.md,.json,.js,.ts,.tsx,.jsx,.html,.css,.py,.csv,.xml,.pdf,text/*,application/pdf" />
+        <input type="file" ref={imageInputRef} onChange={handleImageChange} className="hidden"
+          accept="image/jpeg,image/png,image/gif,image/webp" multiple />
 
         <div className="flex flex-col w-full gap-2">
           {/* Plugin Toggles */}
@@ -122,7 +172,6 @@ const ChatInput = () => {
               { key: 'fast', label: 'Hızlı', icon: 'zap', state: isFastMode, toggle: () => setIsFastMode(!isFastMode) },
               { key: 'web', label: 'İnternette Ara', icon: 'globe', state: isWebSearch, toggle: () => setIsWebSearch(!isWebSearch) },
               { key: 'img', label: 'Görüntü Üret', icon: 'image', state: isImageMode, toggle: () => setIsImageMode(!isImageMode) },
-              { key: 'interp', label: 'Interpreter', icon: 'terminal', state: isOpenInterpreter, toggle: () => setIsOpenInterpreter(!isOpenInterpreter) },
               { key: 'agent', label: 'Agent', icon: 'bot', state: isAgentMode, toggle: () => setIsAgentMode(!isAgentMode) },
               { key: 'council', label: 'Konsey', icon: 'users', state: isCouncilMode, toggle: () => setIsCouncilMode(!isCouncilMode) },
             ].map(({ key, label, icon, state, toggle }) => (
@@ -136,10 +185,16 @@ const ChatInput = () => {
           </div>
 
           <div className="flex w-full items-end gap-2">
-            <Button onClick={() => fileInputRef.current?.click()} size="icon" variant="ghost"
-              className="mb-1 rounded-xl p-3 text-muted-foreground hover:bg-accent/50 hover:text-primary transition-colors">
-              <Icon type="paperclip" size="sm" />
-            </Button>
+            <div className="flex flex-col gap-1 mb-1">
+              <Button onClick={() => fileInputRef.current?.click()} size="icon" variant="ghost"
+                className="rounded-xl p-2 text-muted-foreground hover:bg-accent/50 hover:text-primary transition-colors">
+                <Icon type="paperclip" size="sm" />
+              </Button>
+              <Button onClick={() => imageInputRef.current?.click()} size="icon" variant="ghost"
+                className="rounded-xl p-2 text-muted-foreground hover:bg-accent/50 hover:text-primary transition-colors">
+                <Icon type="image" size="sm" />
+              </Button>
+            </div>
 
             <TextArea
               placeholder="Ask anything…"
@@ -171,7 +226,7 @@ const ChatInput = () => {
                 </Button>
               ) : (
                 <Button onClick={handleSubmit}
-                  disabled={(!inputMessage.trim() && attachedFiles.length === 0) || isStreaming}
+                  disabled={(!inputMessage.trim() && attachedFiles.length === 0 && attachedImages.length === 0) || isStreaming}
                   size="icon" className="rounded-xl bg-primary p-5 text-primaryAccent">
                   <Icon type="send" color="primaryAccent" />
                 </Button>
