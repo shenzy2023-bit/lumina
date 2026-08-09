@@ -30,6 +30,18 @@ class Config:
                     cls.OPENROUTER_API_KEY = data.get("openrouter_api_key", cls.OPENROUTER_API_KEY)
             except Exception as e:
                 pass
+        
+        # Initialize API Key Pools
+        from llm_manager.core.api_key_manager import ApiKeyManager
+        manager = ApiKeyManager.get_instance()
+        
+        def parse_keys(key_string):
+            return [k.strip() for k in key_string.split(",") if k.strip()]
+            
+        manager.initialize_provider("gemini", parse_keys(cls.GEMINI_API_KEY))
+        manager.initialize_provider("groq", parse_keys(cls.GROQ_API_KEY))
+        manager.initialize_provider("anthropic", parse_keys(cls.ANTHROPIC_API_KEY))
+        manager.initialize_provider("openrouter", parse_keys(cls.OPENROUTER_API_KEY))
 
     @classmethod
     def save_settings(cls):

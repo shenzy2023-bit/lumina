@@ -1,6 +1,4 @@
 import logging
-import threading
-from typing import Optional
 from llm_manager.core.model_registry import ModelRegistry
 from llm_manager.engines.base_engine import BaseEngine
 
@@ -14,86 +12,52 @@ logger = logging.getLogger(__name__)
 
 class Router:
     """
-    Kullanıcı isteklerini ilgili modellere yönlendirir.
-    Aktif modeli takip eder ve gerekirse bellek değiştirme (load/unload) işlemlerini yönetir.
+    Stateless Router for Lumina Cloud.
+    It creates engine instances dynamically without locking or caching a single active_engine,
+    allowing infinite concurrent requests.
     """
     
     def __init__(self, registry: ModelRegistry):
         self.registry = registry
-        self.active_model_name: Optional[str] = None
-        self.active_engine: Optional[BaseEngine] = None
-        self._lock = threading.Lock()
         
-    def _switch_model(self, target_model_name: str) -> None:
+    def get_engine(self, target_model_name: str) -> BaseEngine:
         """
-        Eğer istenen model aktif değilse, aktif olanı bellekten siler ve yenisini yükler.
+        Retrieves the model info from the registry and instantiates an engine for it on the fly.
         """
-        if self.active_model_name == target_model_name:
-            logger.debug(f"Model zaten yüklü: {target_model_name}")
-            return
-            
         model_info = self.registry.get_model_info(target_model_name)
         if not model_info:
             raise ValueError(f"Model bulunamadı: {target_model_name}. Lütfen kayıtlı modelleri kontrol edin.")
             
-        # Mevcut modeli boşalt
-        if self.active_engine is not None:
-            logger.info(f"Mevcut model boşaltılıyor: {self.active_model_name}")
-            try:
-                self.active_engine.unload()
-            finally:
-                self.active_engine = None
-                self.active_model_name = None
-            
-        # Yeni modelin motorunu seç
         engine_type = model_info["recommended_engine"]
         model_path = model_info["path"]
         
         if engine_type == "gemini":
-            logger.info("Gemini modeli algılandı, GeminiEngine kullanılıyor.")
-            self.active_engine = GeminiEngine(target_model_name, model_info["path"])
+            engine = GeminiEngine(target_model_name, model_path)
         elif engine_type == "groq":
-            logger.info("Groq modeli algılandı, GroqEngine kullanılıyor.")
-            self.active_engine = GroqEngine(target_model_name, model_info["path"])
+            engine = GroqEngine(target_model_name, model_path)
         elif engine_type == "anthropic":
-            logger.info("Anthropic modeli algılandı, AnthropicEngine kullanılıyor.")
-            self.active_engine = AnthropicEngine(target_model_name, model_info["path"])
+            engine = AnthropicEngine(target_model_name, model_path)
         elif engine_type == "openrouter":
-            logger.info("OpenRouter modeli algılandı, OpenRouterEngine kullanılıyor.")
-            self.active_engine = OpenRouterEngine(target_model_name, model_info["path"])
+            engine = OpenRouterEngine(target_model_name, model_path)
         elif engine_type == "ollama":
-            logger.info("Ollama modeli algılandı, OllamaEngine kullanılıyor.")
-            self.active_engine = OllamaEngine(target_model_name, model_path)
+            engine = OllamaEngine(target_model_name, model_path)
         else:
             raise ValueError(f"Bilinmeyen motor tipi: {engine_type}")
             
-        # Modeli yükle
-        self.active_engine.load_model()
-        self.active_model_name = target_model_name
+        # Modeli başlat (Cloud motorlarında anlıktır)
+        engine.load_model()
+        return engine
         
     def generate(self, messages: list, model_name: str, max_new_tokens: int = 256, **kwargs) -> str:
         """
-        İstemi ilgili modele yönlendirerek metin üretir. Thread-safe'tir.
+        İstemi ilgili modele yönlendirerek metin üretir. Artık Lock kullanmıyor!
         """
-        with self._lock:
-            logger.info(f"Yönlendirme isteği alındı: Model='{model_name}'")
-            
-            # Modeli ayarla (gerekirse yükle/değiştir)
-            self._switch_model(model_name)
-            
-            try:
-                # Üretimi yap
-                return self.active_engine.generate(messages, max_new_tokens=max_new_tokens, **kwargs)
-            except RuntimeError:
-                # Do not silently switch providers. A hidden fallback can leak user
-                # prompts to a different vendor and historically targeted shut-down models.
-                raise
-        
+        logger.info(f"Yönlendirme isteği alındı: Model='{model_name}'")
+        engine = self.get_engine(model_name)
+        return engine.generate(messages, max_new_tokens=max_new_tokens, **kwargs)
+
     def unload_active(self):
         """
-        Zorunlu bir durumda aktif modeli tamamen bellekten temizler.
+        Bulut mimarisinde kullanılmaz, geriye dönük uyumluluk için bırakıldı.
         """
-        if self.active_engine:
-            self.active_engine.unload()
-            self.active_engine = None
-            self.active_model_name = None
+        pass

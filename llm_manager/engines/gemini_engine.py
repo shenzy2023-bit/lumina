@@ -7,6 +7,7 @@ from google.genai import types
 
 from llm_manager.config import Config
 from llm_manager.engines.base_engine import BaseEngine
+from llm_manager.core.api_key_manager import ApiKeyManager
 
 logger = logging.getLogger(__name__)
 
@@ -17,19 +18,8 @@ class GeminiEngine(BaseEngine):
     def __init__(self, model_name: str, model_path: str):
         super().__init__(model_path)
         self.gemini_model_id = model_name.removeprefix("gemini/")
-        self.api_keys = [key.strip() for key in Config.GEMINI_API_KEY.split(",") if key.strip()]
-        self.current_key_idx = 0
-        self.client: genai.Client | None = None
-
-    def _client(self) -> genai.Client:
-        if not self.api_keys:
-            raise RuntimeError("Gemini API key bulunamadi.")
-        if self.client is None:
-            self.client = genai.Client(api_key=self.api_keys[self.current_key_idx])
-        return self.client
 
     def load_model(self) -> None:
-        self._client()
         logger.info("Gemini selected: %s", self.gemini_model_id)
 
     @staticmethod
@@ -59,28 +49,92 @@ class GeminiEngine(BaseEngine):
 
     def generate(self, messages: list, max_new_tokens: int = 256, **kwargs: Any) -> str:
         contents, system_instruction = self._contents(messages)
-        last_error: Exception | None = None
-        for attempt in range(len(self.api_keys)):
-            try:
-                config = types.GenerateContentConfig(
-                    max_output_tokens=max_new_tokens,
-                    temperature=kwargs.get("temperature", 0.7),
-                    system_instruction=system_instruction,
-                    response_mime_type="application/json" if kwargs.get("response_format", {}).get("type") == "json_object" else None,
-                )
-                response = self._client().models.generate_content(
-                    model=self.gemini_model_id,
-                    contents=contents,
-                    config=config,
-                )
-                return response.text or ""
-            except Exception as exc:
-                last_error = exc
-                if attempt + 1 >= len(self.api_keys):
-                    break
-                self.current_key_idx = (self.current_key_idx + 1) % len(self.api_keys)
-                self.client = genai.Client(api_key=self.api_keys[self.current_key_idx])
-        raise RuntimeError(f"Gemini motoru ile üretim başarısız: {last_error}") from last_error
+        
+        manager = ApiKeyManager.get_instance()
+        last_error = None
+        
+        # Deneme hakkımız en fazla anahtar sayısı kadardır (veya min 3)
+        max_attempts = max(3, len(manager.pools.get("gemini", [])))
+        
+        for attempt in range(max_attempts):
+            with manager.checkout_key("gemini") as key:
+                if not key:
+                    raise RuntimeError("Gemini için uygun API Anahtarı bulunamadı.")
+                
+                try:
+                    client = genai.Client(api_key=key)
+                    config = types.GenerateContentConfig(
+                        max_output_tokens=max_new_tokens,
+                        temperature=kwargs.get("temperature", 0.7),
+                        system_instruction=system_instruction,
+                        response_mime_type="application/json" if kwargs.get("response_format", {}).get("type") == "json_object" else None,
+                    )
+                    response = client.models.generate_content(
+                        model=self.gemini_model_id,
+                        contents=contents,
+                        config=config,
+                    )
+                    return response.text or ""
+                except Exception as exc:
+                    last_error = exc
+                    err_msg = str(exc).lower()
+                    if "429" in err_msg or "quota" in err_msg or "exhausted" in err_msg:
+                        logger.warning(f"Gemini Key Rate Limit yedi, soğumaya alınıyor...")
+                        manager.set_key_cooldown("gemini", key, cooldown_seconds=60)
+                        continue # Try again with next key
+                    else:
+                        raise # Not a rate limit error, raise immediately
+
+        raise RuntimeError(f"Gemini motoru ile tüm API Key denemeleri başarısız: {last_error}") from last_error
+
+    async def stream_generate(self, messages: list, max_new_tokens: int = 256, **kwargs: Any):
+        contents, system_instruction = self._contents(messages)
+        manager = ApiKeyManager.get_instance()
+        last_error = None
+        max_attempts = max(3, len(manager.pools.get("gemini", [])))
+        
+        for attempt in range(max_attempts):
+            with manager.checkout_key("gemini") as key:
+                if not key:
+                    raise RuntimeError("Gemini için uygun API Anahtarı bulunamadı.")
+                try:
+                    import asyncio
+                    client = genai.Client(api_key=key)
+                    config = types.GenerateContentConfig(
+                        max_output_tokens=max_new_tokens,
+                        temperature=kwargs.get("temperature", 0.7),
+                        system_instruction=system_instruction,
+                    )
+                    
+                    # Run the synchronous generator in a thread pool to avoid blocking the event loop
+                    loop = asyncio.get_event_loop()
+                    
+                    def get_stream():
+                        return client.models.generate_content_stream(
+                            model=self.gemini_model_id,
+                            contents=contents,
+                            config=config,
+                        )
+                        
+                    stream = await loop.run_in_executor(None, get_stream)
+                    
+                    for chunk in stream:
+                        if chunk.text:
+                            yield chunk.text
+                            await asyncio.sleep(0)
+                    return # Successfully finished stream
+                    
+                except Exception as exc:
+                    last_error = exc
+                    err_msg = str(exc).lower()
+                    if "429" in err_msg or "quota" in err_msg or "exhausted" in err_msg:
+                        logger.warning(f"Gemini Key Rate Limit yedi (Stream), soğumaya alınıyor...")
+                        manager.set_key_cooldown("gemini", key, cooldown_seconds=60)
+                        continue
+                    else:
+                        raise
+                        
+        raise RuntimeError(f"Gemini motoru ile tüm stream denemeleri başarısız: {last_error}") from last_error
 
     def unload(self) -> None:
-        self.client = None
+        pass

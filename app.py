@@ -568,9 +568,8 @@ async def chat_stream(request: ChatRequest, background_tasks: BackgroundTasks, h
                 yield f"data: {json.dumps({'chunk': '', 'done': True, 'session_id': session_id})}\n\n"
                 return # End stream generator for council mode
 
-            # Check if engine supports streaming
-            router._switch_model(request.model_name)
-            engine = router.active_engine
+            # Get an independent engine instance (Stateless & Lock-free)
+            engine = router.get_engine(request.model_name)
 
             # Try native streaming if available
             has_stream = hasattr(engine, "stream_generate")
