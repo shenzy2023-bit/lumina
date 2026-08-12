@@ -20,9 +20,9 @@ export const WorkspaceSelector = () => {
         <SelectTrigger className="w-full h-9 bg-accent border-primary/15 text-xs font-medium rounded-xl">
           <SelectValue placeholder="Çalışma Alanı Seç" />
         </SelectTrigger>
-        <SelectContent>
+        <SelectContent className="bg-background text-foreground border-primary/20">
           {WORKSPACES.map(ws => (
-            <SelectItem key={ws.id} value={ws.id} className="text-xs">
+            <SelectItem key={ws.id} value={ws.id} className="text-xs hover:bg-accent focus:bg-accent cursor-pointer">
               <div className="flex items-center gap-2">
                 <ws.icon size={12} />
                 {ws.name}

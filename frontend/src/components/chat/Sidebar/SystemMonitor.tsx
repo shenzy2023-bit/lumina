@@ -26,7 +26,7 @@ function ProgressBar({ value, color }: { value: number; color: string }) {
 export default function SystemMonitor() {
   const [stats, setStats] = useState<Stats | null>(null)
   const [activeModel, setActiveModel] = useState<string | null>(null)
-  const [loading, setLoading] = useState(false)
+  const [isExpanded, setIsExpanded] = useState(false)
 
   const fetchStats = useCallback(async () => {
     try {
@@ -60,7 +60,12 @@ export default function SystemMonitor() {
   }
 
   return (
-    <div className="flex flex-col gap-3 rounded-xl border border-primary/15 bg-accent/30 p-3">
+    <div 
+      className="flex flex-col gap-3 rounded-xl border border-primary/15 bg-accent/30 p-3 cursor-pointer transition-all duration-200"
+      onMouseEnter={() => setIsExpanded(true)}
+      onMouseLeave={() => setIsExpanded(false)}
+      onClick={() => setIsExpanded(!isExpanded)}
+    >
       {/* Header */}
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2 text-xs font-medium uppercase text-primary">
@@ -68,7 +73,7 @@ export default function SystemMonitor() {
           Sistem Monitörü
         </div>
         <button
-          onClick={fetchStats}
+          onClick={(e) => { e.stopPropagation(); fetchStats(); }}
           className="rounded p-0.5 text-muted-foreground hover:text-primary transition-colors"
           title="Yenile"
         >
@@ -76,64 +81,66 @@ export default function SystemMonitor() {
         </button>
       </div>
 
-      {/* Active Model */}
-      {activeModel && (
-        <div className="flex items-center gap-1.5 rounded-lg bg-primary/10 px-2 py-1">
-          <Zap size={10} className="text-primary shrink-0" />
-          <span className="text-[10px] font-medium text-primary truncate">{activeModel}</span>
-        </div>
-      )}
-
-      {/* CPU */}
-      <div className="flex flex-col gap-1">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground">
-            <Cpu size={10} />
-            <span>CPU</span>
-            <span className="text-muted-foreground/60">({stats.cpu.cores_logical} çekirdek)</span>
+      <div className={`flex flex-col gap-3 overflow-hidden transition-all duration-300 ${isExpanded ? 'max-h-[500px] opacity-100 mt-1' : 'max-h-0 opacity-0 m-0 pointer-events-none'}`}>
+        {/* Active Model */}
+        {activeModel && (
+          <div className="flex items-center gap-1.5 rounded-lg bg-primary/10 px-2 py-1">
+            <Zap size={10} className="text-primary shrink-0" />
+            <span className="text-[10px] font-medium text-primary truncate">{activeModel}</span>
           </div>
-          <span className={`text-[10px] font-bold ${stats.cpu.percent > 85 ? 'text-red-400' : 'text-primary'}`}>
-            {stats.cpu.percent.toFixed(0)}%
-          </span>
-        </div>
-        <ProgressBar value={stats.cpu.percent} color="bg-blue-500" />
-      </div>
+        )}
 
-      {/* RAM */}
-      <div className="flex flex-col gap-1">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground">
-            <MemoryStick size={10} />
-            <span>RAM</span>
-            <span className="text-muted-foreground/60">
-              {stats.ram.used_gb.toFixed(1)}/{stats.ram.total_gb.toFixed(0)} GB
-            </span>
-          </div>
-          <span className={`text-[10px] font-bold ${stats.ram.percent > 85 ? 'text-red-400' : 'text-primary'}`}>
-            {stats.ram.percent.toFixed(0)}%
-          </span>
-        </div>
-        <ProgressBar value={stats.ram.percent} color="bg-purple-500" />
-      </div>
-
-      {/* GPU (if available) */}
-      {stats.gpu?.available && stats.gpu.total_vram_gb && (
+        {/* CPU */}
         <div className="flex flex-col gap-1">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground">
-              <Zap size={10} />
-              <span className="truncate max-w-[80px]" title={stats.gpu.name}>{stats.gpu.name?.split(' ').pop()}</span>
-              <span className="text-muted-foreground/60">
-                {(stats.gpu.used_vram_gb || 0).toFixed(1)}/{stats.gpu.total_vram_gb.toFixed(0)} GB
-              </span>
+              <Cpu size={10} />
+              <span>CPU</span>
+              <span className="text-muted-foreground/60">({stats.cpu.cores_logical} çekirdek)</span>
             </div>
-            <span className={`text-[10px] font-bold ${(stats.gpu.percent || 0) > 85 ? 'text-red-400' : 'text-primary'}`}>
-              {(stats.gpu.percent || 0).toFixed(0)}%
+            <span className={`text-[10px] font-bold ${stats.cpu.percent > 85 ? 'text-red-400' : 'text-primary'}`}>
+              {stats.cpu.percent.toFixed(0)}%
             </span>
           </div>
-          <ProgressBar value={stats.gpu.percent || 0} color="bg-green-500" />
+          <ProgressBar value={stats.cpu.percent} color="bg-blue-500" />
         </div>
-      )}
+
+        {/* RAM */}
+        <div className="flex flex-col gap-1">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground">
+              <MemoryStick size={10} />
+              <span>RAM</span>
+              <span className="text-muted-foreground/60">
+                {stats.ram.used_gb.toFixed(1)}/{stats.ram.total_gb.toFixed(0)} GB
+              </span>
+            </div>
+            <span className={`text-[10px] font-bold ${stats.ram.percent > 85 ? 'text-red-400' : 'text-primary'}`}>
+              {stats.ram.percent.toFixed(0)}%
+            </span>
+          </div>
+          <ProgressBar value={stats.ram.percent} color="bg-purple-500" />
+        </div>
+
+        {/* GPU (if available) */}
+        {stats.gpu?.available && stats.gpu.total_vram_gb && (
+          <div className="flex flex-col gap-1">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground">
+                <Zap size={10} />
+                <span className="truncate max-w-[80px]" title={stats.gpu.name}>{stats.gpu.name?.split(' ').pop()}</span>
+                <span className="text-muted-foreground/60">
+                  {(stats.gpu.used_vram_gb || 0).toFixed(1)}/{stats.gpu.total_vram_gb.toFixed(0)} GB
+                </span>
+              </div>
+              <span className={`text-[10px] font-bold ${(stats.gpu.percent || 0) > 85 ? 'text-red-400' : 'text-primary'}`}>
+                {(stats.gpu.percent || 0).toFixed(0)}%
+              </span>
+            </div>
+            <ProgressBar value={stats.gpu.percent || 0} color="bg-green-500" />
+          </div>
+        )}
+      </div>
     </div>
   )
 }
