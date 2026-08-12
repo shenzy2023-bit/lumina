@@ -11,7 +11,7 @@ import { Button } from '@/components/ui/button'
 import { useStore } from '@/store'
 import { Plus, Trash2, Edit, Save, Check } from 'lucide-react'
 import { Persona } from '@/types/os'
-import toast from 'react-hot-toast'
+import { toast } from 'sonner'
 
 export default function PersonaDialog() {
   const [open, setOpen] = useState(false)

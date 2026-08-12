@@ -121,7 +121,7 @@ const HorizontalRule = ({ className, ...props }: HorizontalRuleProps) => (
   />
 )
 
-const InlineCode = ({ className, children, ...props }: any) => {
+const InlineCode = ({ className, children, ...props }: { className?: string, children?: React.ReactNode, [key: string]: unknown }) => {
   const [output, setOutput] = useState<string | null>(null)
   const [isRunning, setIsRunning] = useState(false)
   
@@ -329,7 +329,7 @@ export const components = {
   hr: HorizontalRule,
   blockquote: Blockquote,
   code: InlineCode,
-  pre: ({ children }: any) => <>{children}</>,
+  pre: ({ children }: { children?: React.ReactNode }) => <>{children}</>,
   a: AnchorLink,
   img: Img,
   p: Paragraph,
