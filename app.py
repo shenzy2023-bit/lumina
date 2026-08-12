@@ -899,7 +899,7 @@ def rag_delete(request: Request, doc_id: str):
 
 @app.post("/api/stt")
 @limiter.limit("10/minute")
-async def speech_to_text(audio: UploadFile = File(...)):
+async def speech_to_text(request: Request, audio: UploadFile = File(...)):
     """Convert uploaded audio to text using Groq Whisper API (zero local RAM)."""
     try:
         from llm_manager.config import Config
