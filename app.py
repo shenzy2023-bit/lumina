@@ -533,7 +533,9 @@ def model_status():
 
 @app.post("/api/chat")
 @limiter.limit("20/minute")
-async def chat(request: ChatRequest, background_tasks: BackgroundTasks, http_request: Request):
+async def chat(request: Request, payload: ChatRequest, background_tasks: BackgroundTasks):
+    http_request = request
+    request = payload
     logger.info(f"Chat isteği: Model={request.model_name}, Mesaj sayısı={len(request.messages)}")
 
     user_id, access_token = _session_identity(http_request)
@@ -610,8 +612,10 @@ async def chat(request: ChatRequest, background_tasks: BackgroundTasks, http_req
 
 @app.post("/api/chat/stream")
 @limiter.limit("20/minute")
-async def chat_stream(request: ChatRequest, background_tasks: BackgroundTasks, http_request: Request):
+async def chat_stream(request: Request, payload: ChatRequest, background_tasks: BackgroundTasks):
     """SSE streaming endpoint — sends tokens as they are generated."""
+    http_request = request
+    request = payload
     logger.info(f"Stream isteği: Model={request.model_name}")
 
     user_id, access_token = _session_identity(http_request)
