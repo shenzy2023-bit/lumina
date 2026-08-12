@@ -3,8 +3,21 @@ import { supabase } from '@/lib/supabase'
 const authHeaders = async (token?: string | null) => {
   const session = token ? null : (await supabase.auth.getSession()).data.session
   const accessToken = token || session?.access_token
+  
+  let workspaceId = 'default'
+  try {
+    const storeStr = localStorage.getItem('endpoint-storage')
+    if (storeStr) {
+      const store = JSON.parse(storeStr)
+      if (store.state && store.state.activeWorkspace) {
+        workspaceId = store.state.activeWorkspace
+      }
+    }
+  } catch(e) {}
+
   return {
     'Content-Type': 'application/json',
+    'X-Workspace-ID': workspaceId,
     ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {})
   }
 }
@@ -87,5 +100,29 @@ export const branchSessionAPI = async (
     body: JSON.stringify({ run_index: msgIndex })
   })
   if (!res.ok) throw new Error('Failed to branch session')
+  return res.json()
+}
+
+export const shareSessionAPI = async (
+  sessionId: string,
+  token?: string | null
+) => {
+  const url = new URL(`/api/sessions/${sessionId}/share`, window.location.origin)
+  const res = await fetch(url.toString(), {
+    method: 'POST',
+    headers: await authHeaders(token)
+  })
+  if (!res.ok) throw new Error('Failed to share session')
+  return res.json()
+}
+
+export const getSharedSessionAPI = async (
+  publicId: string
+) => {
+  const url = new URL(`/api/sessions/shared/${publicId}`, window.location.origin)
+  const res = await fetch(url.toString(), {
+    method: 'GET'
+  })
+  if (!res.ok) throw new Error('Failed to fetch shared session')
   return res.json()
 }

@@ -24,6 +24,17 @@ const ChatInput = () => {
 
   const { handleStreamResponse, cancelStream } = useAIChatStreamHandler()
   const [inputMessage, setInputMessage] = useState('')
+  const initialPrompt = useStore((state) => state.initialPrompt)
+  const setInitialPrompt = useStore((state) => state.setInitialPrompt)
+
+  React.useEffect(() => {
+    if (initialPrompt) {
+      setInputMessage(initialPrompt)
+      setInitialPrompt('')
+      // Auto-focus input
+      setTimeout(() => chatInputRef.current?.focus(), 50)
+    }
+  }, [initialPrompt, setInitialPrompt, chatInputRef])
   const isMem0 = useStore((state) => state.isMem0)
   const isAgentMode = useStore((state) => state.isAgentMode)
   const setIsAgentMode = useStore((state) => state.setIsAgentMode)
@@ -61,12 +72,12 @@ const ChatInput = () => {
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     if (file) {
-      const validExtensions = ['.txt', '.md', '.json', '.js', '.ts', '.tsx', '.jsx', '.html', '.css', '.py', '.csv', '.xml', '.pdf']
-      const isValidType = file.type.startsWith('text/') || file.type.includes('json') || file.type.includes('xml') || file.type === 'application/pdf'
+      const validExtensions = ['.txt', '.md', '.json', '.js', '.ts', '.tsx', '.jsx', '.html', '.css', '.py', '.csv', '.xml', '.pdf', '.xlsx']
+      const isValidType = file.type.startsWith('text/') || file.type.includes('json') || file.type.includes('xml') || file.type === 'application/pdf' || file.type.includes('spreadsheet') || file.type.includes('excel')
       const hasValidExt = validExtensions.some(ext => file.name.toLowerCase().endsWith(ext))
       
       if (!isValidType && !hasValidExt) {
-        toast.error('Sadece metin tabanlı dosyalar destekleniyor.')
+        toast.error('Desteklenmeyen dosya türü.')
         e.target.value = ''
         return
       }
@@ -74,6 +85,30 @@ const ChatInput = () => {
         toast.error('Dosya çok büyük (Maks 2MB).')
         e.target.value = ''
         return
+      }
+
+      if (file.name.toLowerCase().endsWith('.xlsx') || file.name.toLowerCase().endsWith('.csv')) {
+        const formData = new FormData();
+        formData.append('file', file);
+        toast.promise(
+          fetch('/api/analyze/spreadsheet', {
+            method: 'POST',
+            body: formData
+          }).then(res => {
+            if (!res.ok) throw new Error('Analiz başarısız');
+            return res.json();
+          }).then(data => {
+            const content = `Tablo Analizi: \n\`\`\`json\n${JSON.stringify(data.summary, null, 2)}\n\`\`\``;
+            setAttachedFiles((prev) => [...prev, { name: file.name, content }]);
+          }),
+          {
+            loading: `${file.name} analiz ediliyor...`,
+            success: `${file.name} analizi tamamlandı.`,
+            error: `${file.name} analizi başarısız oldu.`
+          }
+        );
+        e.target.value = '';
+        return;
       }
 
       const reader = new FileReader()
@@ -216,6 +251,8 @@ const ChatInput = () => {
               <VoiceControls
                 onTranscript={(text) => setInputMessage(prev => prev ? `${prev} ${text}` : text)}
                 textToSpeak={lastAssistantMessage?.content}
+                isStreaming={isStreaming}
+                onAutoSubmit={handleSubmit}
               />
 
               {/* Send / Stop */}

@@ -9,11 +9,14 @@ import base64
 import io
 import traceback
 import ipaddress
+import subprocess
+import tempfile
 from typing import List, Dict, Any, Optional, AsyncGenerator, Union
 
-from fastapi import FastAPI, HTTPException, BackgroundTasks, Request, UploadFile, File, Form, Request
+from fastapi import FastAPI, HTTPException, BackgroundTasks, Request, UploadFile, File, Form
 from fastapi.responses import StreamingResponse, JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
+from contextlib import asynccontextmanager
 from pydantic import BaseModel, Field, field_validator
 from starlette.responses import Response
 
@@ -22,7 +25,18 @@ try:
     from slowapi import Limiter, _rate_limit_exceeded_handler
     from slowapi.util import get_remote_address
     from slowapi.errors import RateLimitExceeded
-    limiter = Limiter(key_func=get_remote_address)
+    def get_user_id_or_ip(request: Request) -> str:
+        token = request.headers.get("authorization", "")
+        token = token.removeprefix("Bearer ").strip() if token.startswith("Bearer ") else ""
+        if token:
+            from llm_manager.core.session_manager import SessionManager
+            # Note: At this point session_manager might not be instantiated but we can fetch it if needed.
+            # Actually, parsing JWT locally is faster and doesn't hit DB. Or we can just hash the token.
+            import hashlib
+            return hashlib.md5(token.encode()).hexdigest()
+        return get_remote_address(request)
+        
+    limiter = Limiter(key_func=get_user_id_or_ip)
     RATE_LIMIT_ENABLED = True
 except ImportError:
     # Dummy limiter decorator for graceful degradation
@@ -50,6 +64,9 @@ from llm_manager.core.rag_manager import RAGManager
 from llm_manager.core.system_monitor import get_system_stats
 from llm_manager.core.council_manager import CouncilManager
 from llm_manager.core.semantic_cache import SemanticCacheManager
+from llm_manager.core.admin_manager import AdminManager
+from llm_manager.core.persona_manager import PersonaManager
+
 # ─── Logging ──────────────────────────────────────────────────────────────────
 class JSONFormatter(logging.Formatter):
     def format(self, record):
@@ -76,10 +93,23 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 # ─── App ───────────────────────────────────────────────────────────────────────
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    logger.info("Uygulama başlatılıyor...")
+    try:
+        SemanticCacheManager.get_instance()
+        RAGManager.get_instance()
+        logger.info("Tüm bileşenler hazır.")
+    except Exception as e:
+        logger.error(f"Startup hatası: {e}")
+    yield
+    logger.info("Uygulama kapatılıyor...")
+
 app = FastAPI(
     title="Lumina Local AI Assistant",
     description="Çok motorlu, yerel + bulut LLM yönetim platformu.",
-    version="2.0.0"
+    version="3.0.0",
+    lifespan=lifespan
 )
 
 cors_origins = [origin.strip() for origin in os.getenv("CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000").split(",") if origin.strip()]
@@ -103,10 +133,22 @@ SUPABASE_URL = os.environ.get("NEXT_PUBLIC_SUPABASE_URL", "https://REDACTED_PROJ
 SUPABASE_KEY = os.environ.get("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", "REDACTED_SUPABASE_PUBLISHABLE_KEY")
 session_manager = SessionManager(supabase_url=SUPABASE_URL, supabase_key=SUPABASE_KEY)
 browser_agent = BrowserAgent()
+admin_manager = AdminManager(session_manager=session_manager, model_registry=registry)
 mem0_manager = Mem0Manager.get_instance()
 rag_manager = RAGManager.get_instance()
+persona_manager = PersonaManager()
 
 # ─── Pydantic Models ───────────────────────────────────────────────────────────
+
+class PersonaRequest(BaseModel):
+    name: str
+    description: str
+    system_prompt: str
+    color: str = "#4ade80"
+
+class CodeRunRequest(BaseModel):
+    code: str
+    language: str = "python"
 
 class Message(BaseModel):
     role: str
@@ -166,19 +208,7 @@ class BranchRequest(BaseModel):
 
 # ─── Events & Middleware ───────────────────────────────────────────────────────
 
-@app.on_event("startup")
-async def startup_event():
-    logger.info("Uygulama başlatılıyor...")
-    try:
-        SemanticCacheManager.get_instance()
-        RAGManager.get_instance()
-        logger.info("Tüm bileşenler hazır.")
-    except Exception as e:
-        logger.error(f"Startup hatası: {e}")
 
-@app.on_event("shutdown")
-async def shutdown_event():
-    logger.info("Uygulama kapatılıyor...")
 
 import uuid
 @app.middleware("http")
@@ -207,8 +237,15 @@ def _session_identity(http_request: Request) -> tuple[str, str]:
     authorization = http_request.headers.get("authorization", "")
     token = authorization.removeprefix("Bearer ").strip() if authorization.startswith("Bearer ") else ""
     user_id = session_manager.user_id_from_token(token)
+    workspace_id = http_request.headers.get("x-workspace-id", "").strip()
+    
     if not user_id:
-        raise HTTPException(status_code=401, detail="Oturum geçmişi için giriş yapmalısınız.")
+        return f"guest_{uuid.uuid4().hex[:8]}", ""
+        
+    # Zero-migration workspace isolation
+    if workspace_id and workspace_id != "default":
+        user_id = f"{user_id}::{workspace_id}"
+        
     return user_id, token
 
 def _build_system_prompt_injections(request: ChatRequest, dict_messages: list) -> None:
@@ -256,7 +293,7 @@ Adım 3: Sadece nihai insanlaştırılmış metni ver."""
         dict_messages.insert(0, {"role": "system", "content": request.system_prompt})
 
 
-async def _build_context(request: ChatRequest, dict_messages: list) -> None:
+async def _build_context(request: ChatRequest, dict_messages: list, status_callback=None) -> None:
     """Add URL crawl, Mem0, RAG context to last user message (mutates in-place)."""
     last_user_msg = next((m for m in reversed(dict_messages) if m["role"] == "user"), None)
     if not last_user_msg:
@@ -266,14 +303,20 @@ async def _build_context(request: ChatRequest, dict_messages: list) -> None:
 
     # Mem0 memory context
     if request.use_mem0:
-        mem_context = mem0_manager.get_context(last_user_msg["content"], user_id=request.user_id or "default_user")
+        if status_callback:
+            await status_callback("Kişisel hafıza (Mem0) taranıyor...")
+        loop = asyncio.get_running_loop()
+        mem_context = await loop.run_in_executor(None, lambda: mem0_manager.get_context(last_user_msg["content"], user_id=request.user_id or "default_user"))
         if mem_context:
             combined_context += mem_context + "\n\n"
 
     # RAG context
     if request.use_rag:
+        if status_callback:
+            await status_callback("Kurumsal hafıza (RAG) taranıyor...")
         try:
-            rag_context = rag_manager.query(last_user_msg["content"], user_id=request.user_id or "default_user")
+            loop = asyncio.get_running_loop()
+            rag_context = await loop.run_in_executor(None, lambda: rag_manager.query(last_user_msg["content"], user_id=request.user_id or "default_user"))
             if rag_context:
                 combined_context += rag_context + "\n\n"
         except Exception as e:
@@ -283,6 +326,10 @@ async def _build_context(request: ChatRequest, dict_messages: list) -> None:
     url_pattern = r'https?://[^\s<>()\[\]{}]+\b'
     urls_in_msg = re.findall(url_pattern, last_user_msg["content"])
     urls_in_msg = [url for url in urls_in_msg if _is_public_http_url(url)]
+    
+    if urls_in_msg:
+        if status_callback:
+            await status_callback("Bağlantılar okunuyor (Web Scraping)...")
     if urls_in_msg:
         crawler = CrawlerManager.get_instance()
         try:
@@ -299,11 +346,12 @@ async def _build_context(request: ChatRequest, dict_messages: list) -> None:
         last_user_msg["content"] = combined_context + "Kullanıcı Sorusu/Mesajı:\n" + last_user_msg["content"]
 
 
-async def _apply_auto_triggers(dict_messages: list, request: ChatRequest) -> None:
-    """Auto-triggers: YouTube, fact-check, code reviewer, PDF, image mode."""
+async def _apply_auto_triggers(dict_messages: list, request: ChatRequest, status_callback: Callable = None) -> dict:
+    """Auto-triggers: YouTube, fact-check, code reviewer, PDF, image mode. Returns metadata dict."""
+    metadata = {}
     last_user_msg = next((m for m in reversed(dict_messages) if m["role"] == "user"), None)
     if not last_user_msg:
-        return
+        return metadata
 
     content_lower = last_user_msg["content"].lower()
 
@@ -368,6 +416,8 @@ async def _apply_auto_triggers(dict_messages: list, request: ChatRequest) -> Non
 
     # 6. Web search
     if request.web_search:
+        if status_callback:
+            await status_callback("İnternet üzerinde arama yapılıyor...")
         query = last_user_msg["content"]
         try:
             loop = asyncio.get_running_loop()
@@ -383,6 +433,8 @@ async def _apply_auto_triggers(dict_messages: list, request: ChatRequest) -> Non
                             urls_to_crawl.append(url)
 
                 if urls_to_crawl:
+                    if status_callback:
+                        await status_callback("Bulunan bağlantılar derinlemesine inceleniyor...")
                     crawler = CrawlerManager.get_instance()
                     try:
                         crawled_data = await crawler.crawl_urls(urls_to_crawl[:2])
@@ -390,6 +442,8 @@ async def _apply_auto_triggers(dict_messages: list, request: ChatRequest) -> Non
                             search_context += f"\n--- {url} İçeriği ---\n{markdown[:4000]}\n---"
                     except Exception as e:
                         logger.error(f"Derin arama hatası: {e}")
+                
+                metadata["sources"] = [{"title": r.get('title', ''), "url": r.get('href', '')} for r in results if r.get('href')]
                 last_user_msg["content"] = f"{search_context}\nSoru: {query}"
         except Exception as e:
             logger.error(f"Web arama hatası: {e}")
@@ -407,6 +461,8 @@ async def _apply_auto_triggers(dict_messages: list, request: ChatRequest) -> Non
             {"type": "text", "text": last_user_msg["content"]},
             *[{"type": "image_url", "image_url": {"url": img}} for img in request.attached_images]
         ]
+        
+    return metadata
 
 
 def _is_public_http_url(url: str | None) -> bool:
@@ -556,21 +612,22 @@ async def chat(request: Request, payload: ChatRequest, background_tasks: Backgro
     await _build_context(request, dict_messages)
 
     # Auto-triggers
-    await _apply_auto_triggers(dict_messages, request)
+    metadata = await _apply_auto_triggers(dict_messages, request)
 
     # System prompt injections
     _build_system_prompt_injections(request, dict_messages)
 
     try:
         if request.is_council_mode and request.council_members and request.judge_model:
-            response_text = CouncilManager.sync_council(
+            loop = asyncio.get_running_loop()
+            response_text = await loop.run_in_executor(None, lambda: CouncilManager.sync_council(
                 router=router,
                 messages=dict_messages,
                 council_members=request.council_members,
                 judge_model=request.judge_model,
                 max_tokens=request.max_tokens,
                 temperature=request.temperature
-            )
+            ))
         else:
             response_text = await _generate_response(request, dict_messages)
 
@@ -601,7 +658,7 @@ async def chat(request: Request, payload: ChatRequest, background_tasks: Backgro
         if request.use_mem0 and last_user_content:
             background_tasks.add_task(mem0_manager.add_interaction, last_user_content, response_text, user_id=request.user_id, router=router, eval_model=request.model_name)
 
-        return {"response": response_text, "session_id": session_id}
+        return {"response": response_text, "session_id": session_id, "metadata": metadata}
 
     except Exception as e:
         logger.error(f"Chat hatası: {traceback.format_exc()}")
@@ -632,11 +689,31 @@ async def chat_stream(request: Request, payload: ChatRequest, background_tasks: 
         
     last_user_content = _get_text_content(request.messages[-1].content) if request.messages else ""
 
-    await _build_context(request, dict_messages)
-    await _apply_auto_triggers(dict_messages, request)
-    _build_system_prompt_injections(request, dict_messages)
-
     async def event_generator() -> AsyncGenerator[str, None]:
+        status_queue = asyncio.Queue()
+        async def status_cb(msg: str):
+            await status_queue.put(msg)
+            
+        async def prepare_context():
+            try:
+                await _build_context(request, dict_messages, status_callback=status_cb)
+                meta = await _apply_auto_triggers(dict_messages, request, status_callback=status_cb)
+                _build_system_prompt_injections(request, dict_messages)
+                return meta
+            finally:
+                await status_queue.put(None)
+                
+        prep_task = asyncio.create_task(prepare_context())
+        
+        while True:
+            msg = await status_queue.get()
+            if msg is None:
+                break
+            yield f"data: {json.dumps({'status': msg, 'done': False})}\n\n"
+            
+        meta = await prep_task
+        sources = meta.get("sources", [])
+
         full_response = ""
         session_id = request.session_id or ""
 
@@ -675,7 +752,7 @@ async def chat_stream(request: Request, payload: ChatRequest, background_tasks: 
                 if request.use_mem0 and last_user_content:
                     background_tasks.add_task(mem0_manager.add_interaction, last_user_content, full_response, user_id=request.user_id, router=router, eval_model=request.model_name)
                 
-                yield f"data: {json.dumps({'chunk': '', 'done': True, 'session_id': session_id})}\n\n"
+                yield f"data: {json.dumps({'chunk': '', 'done': True, 'session_id': session_id, 'sources': sources})}\n\n"
                 return # End stream generator for council mode
 
             is_cacheable = (
@@ -683,20 +760,23 @@ async def chat_stream(request: Request, payload: ChatRequest, background_tasks: 
                 not request.image_mode and
                 not request.web_search and
                 not request.use_rag and
-                len(dict_messages) <= 2
+                len(dict_messages) <= 6  # BUG-02 FIX: 2'den 6'ya çıkarıldı (daha fazla sohbet cache'den yararlanır)
             )
             
             cached_response = None
             if is_cacheable and last_user_content:
-                cached_response = SemanticCacheManager.get_instance().check_cache(last_user_content, request.model_name)
+                cached_response = await SemanticCacheManager.get_instance().check_cache(last_user_content, request.model_name)
 
             if cached_response:
-                words = cached_response.split(" ")
-                for i in range(0, len(words), 3):
-                    chunk = " ".join(words[i:i+3]) + " "
-                    full_response += chunk
-                    yield f"data: {json.dumps({'chunk': chunk, 'done': False})}\n\n"
-                    await asyncio.sleep(0.01)
+                full_response = cached_response
+                if request.image_mode:
+                    yield f"data: {json.dumps({'chunk': full_response, 'done': False})}\n\n"
+                else:
+                    words = cached_response.split(" ")
+                    for i in range(0, len(words), 3):
+                        chunk = " ".join(words[i:i+3]) + " "
+                        yield f"data: {json.dumps({'chunk': chunk, 'done': False})}\n\n"
+                        await asyncio.sleep(0.01)
             else:
                 # Get an independent engine instance (Stateless & Lock-free)
                 engine = router.get_engine(request.model_name)
@@ -747,20 +827,24 @@ async def chat_stream(request: Request, payload: ChatRequest, background_tasks: 
                 yield f"data: {json.dumps({'chunk': full_response, 'done': False})}\n\n"
 
             # Session save (Normal Stream)
-            if request.session_id:
+            loop = asyncio.get_running_loop()
+            if request.session_id and not user_id.startswith("guest_"):
                 session_id = request.session_id
-                if not session_manager.add_interaction(session_id, last_user_content, full_response, user_id=user_id, model_name=request.model_name, access_token=access_token):
+                success = await loop.run_in_executor(None, lambda: session_manager.add_interaction(session_id, last_user_content, full_response, user_id=user_id, model_name=request.model_name, access_token=access_token))
+                if not success:
                     raise RuntimeError("Oturum bulunamadı veya seçili modele ait değil.")
-            else:
+            elif not user_id.startswith("guest_"):
                 title_guess = last_user_content[:30] + "..." if last_user_content else "Yeni Oturum"
-                session_id = session_manager.create_session(request.model_name, title_guess, last_user_content, full_response, user_id=user_id, access_token=access_token)
+                session_id = await loop.run_in_executor(None, lambda: session_manager.create_session(request.model_name, title_guess, last_user_content, full_response, user_id=user_id, access_token=access_token))
                 if not session_id:
                     raise RuntimeError("Oturum kaydedilemedi.")
+            else:
+                session_id = request.session_id or f"guest_sess_{uuid.uuid4().hex[:8]}"
 
             if request.use_mem0 and last_user_content:
                 background_tasks.add_task(mem0_manager.add_interaction, last_user_content, full_response, user_id=request.user_id, router=router, eval_model=request.model_name)
 
-            yield f"data: {json.dumps({'chunk': '', 'done': True, 'session_id': session_id})}\n\n"
+            yield f"data: {json.dumps({'chunk': '', 'done': True, 'session_id': session_id, 'sources': sources})}\n\n"
 
         except Exception as e:
             logger.error(f"Stream hatası: {traceback.format_exc()}")
@@ -780,8 +864,10 @@ async def chat_stream(request: Request, payload: ChatRequest, background_tasks: 
 # ─── RAG Endpoints ────────────────────────────────────────────────────────────
 
 @app.post("/api/rag/upload")
-async def rag_upload(file: UploadFile = File(...), user_id: str = Form(default="default_user")):
+@limiter.limit("5/minute")
+async def rag_upload(request: Request, file: UploadFile = File(...)):
     """Upload and ingest a document into the RAG knowledge base."""
+    user_id, access_token = _session_identity(request)
     content = await file.read()
     if len(content) > 10 * 1024 * 1024:  # 10MB limit
         raise HTTPException(status_code=413, detail="Dosya çok büyük (Maks 10MB)")
@@ -794,14 +880,16 @@ async def rag_upload(file: UploadFile = File(...), user_id: str = Form(default="
 
 
 @app.get("/api/rag/documents")
-def rag_list(user_id: str = "default_user"):
+def rag_list(request: Request):
     """List uploaded documents for a user."""
+    user_id, _ = _session_identity(request)
     return {"documents": rag_manager.list_documents(user_id=user_id)}
 
 
 @app.delete("/api/rag/documents/{doc_id}")
-def rag_delete(doc_id: str, user_id: str = "default_user"):
+def rag_delete(request: Request, doc_id: str):
     """Delete a document from the knowledge base."""
+    user_id, _ = _session_identity(request)
     if rag_manager.delete_document(doc_id, user_id=user_id):
         return {"status": "deleted", "doc_id": doc_id}
     raise HTTPException(status_code=404, detail="Doküman bulunamadı")
@@ -810,6 +898,7 @@ def rag_delete(doc_id: str, user_id: str = "default_user"):
 # ─── STT Endpoint ────────────────────────────────────────────────────────────
 
 @app.post("/api/stt")
+@limiter.limit("10/minute")
 async def speech_to_text(audio: UploadFile = File(...)):
     """Convert uploaded audio to text using Groq Whisper API (zero local RAM)."""
     try:
@@ -857,6 +946,7 @@ async def speech_to_text(audio: UploadFile = File(...)):
 # ─── TTS Endpoint ─────────────────────────────────────────────────────────────
 
 @app.post("/api/tts")
+@limiter.limit("15/minute")
 async def text_to_speech(request: Request):
     """Convert text to speech using edge-tts (Microsoft Neural TTS, free)."""
     try:
@@ -892,9 +982,12 @@ async def text_to_speech(request: Request):
 # ─── Session Endpoints ────────────────────────────────────────────────────────
 
 @app.get("/api/sessions")
-def get_sessions(http_request: Request, type: str = "agent", component_id: str = ""):
+async def get_sessions(http_request: Request, type: str = "agent", component_id: str = ""):
     user_id, access_token = _session_identity(http_request)
-    sessions = session_manager.get_sessions_by_model(component_id, user_id=user_id, access_token=access_token)
+    if user_id.startswith("guest_"):
+        return {"data": [], "meta": {"page": 1, "limit": 100, "total_pages": 1, "total_count": 0}}
+    loop = asyncio.get_running_loop()
+    sessions = await loop.run_in_executor(None, lambda: session_manager.get_sessions_by_model(component_id, user_id=user_id, access_token=access_token))
     return {
         "data": sessions,
         "meta": {"page": 1, "limit": 100, "total_pages": 1, "total_count": len(sessions)}
@@ -902,34 +995,69 @@ def get_sessions(http_request: Request, type: str = "agent", component_id: str =
 
 
 @app.get("/api/sessions/{session_id}/runs")
-def get_session_runs(session_id: str, http_request: Request):
+async def get_session_runs(session_id: str, http_request: Request):
     user_id, access_token = _session_identity(http_request)
-    session = session_manager.get_session(session_id, user_id, access_token)
+    if user_id.startswith("guest_"):
+        raise HTTPException(status_code=404, detail="Guest sessions are not stored.")
+    loop = asyncio.get_running_loop()
+    session = await loop.run_in_executor(None, lambda: session_manager.get_session(session_id, user_id, access_token))
     if not session:
         raise HTTPException(status_code=404, detail="Session not found")
     return session.get("runs", [])
 
 
-@app.put("/api/sessions/{session_id}")
-def rename_session(session_id: str, request: RenameSessionRequest, http_request: Request):
+@app.post("/api/sessions/{session_id}/share")
+async def share_session(session_id: str, http_request: Request):
     user_id, access_token = _session_identity(http_request)
-    if session_manager.rename_session(session_id, request.name, user_id, access_token):
+    if user_id.startswith("guest_"):
+        raise HTTPException(status_code=403, detail="Guest sessions cannot be shared.")
+    loop = asyncio.get_running_loop()
+    public_id = await loop.run_in_executor(None, lambda: session_manager.share_session(session_id, user_id, access_token))
+    if not public_id:
+        raise HTTPException(status_code=404, detail="Session not found or could not be shared.")
+    return {"public_id": public_id, "share_url": f"/share/{public_id}"}
+
+
+@app.get("/api/sessions/shared/{public_id}")
+async def get_shared_session_endpoint(public_id: str):
+    loop = asyncio.get_running_loop()
+    session = await loop.run_in_executor(None, lambda: session_manager.get_shared_session(public_id))
+    if not session:
+        raise HTTPException(status_code=404, detail="Shared session not found")
+    return session
+
+
+@app.put("/api/sessions/{session_id}")
+async def rename_session(session_id: str, request: RenameSessionRequest, http_request: Request):
+    user_id, access_token = _session_identity(http_request)
+    if user_id.startswith("guest_"):
+        raise HTTPException(status_code=404, detail="Guest sessions cannot be renamed.")
+    loop = asyncio.get_running_loop()
+    success = await loop.run_in_executor(None, lambda: session_manager.rename_session(session_id, request.name, user_id, access_token))
+    if success:
         return {"status": "success"}
     raise HTTPException(status_code=404, detail="Session not found")
 
 
 @app.delete("/api/sessions/{session_id}")
-def delete_session(session_id: str, http_request: Request):
+async def delete_session(session_id: str, http_request: Request):
     user_id, access_token = _session_identity(http_request)
-    if session_manager.delete_session(session_id, user_id, access_token):
+    if user_id.startswith("guest_"):
+        raise HTTPException(status_code=404, detail="Guest sessions cannot be deleted.")
+    loop = asyncio.get_running_loop()
+    success = await loop.run_in_executor(None, lambda: session_manager.delete_session(session_id, user_id, access_token))
+    if success:
         return {"status": "success"}
     raise HTTPException(status_code=404, detail="Oturum bulunamadı")
 
 
 @app.post("/api/sessions/{session_id}/branch")
-def branch_session(session_id: str, request: BranchRequest, http_request: Request):
+async def branch_session(session_id: str, request: BranchRequest, http_request: Request):
     user_id, access_token = _session_identity(http_request)
-    new_session_id = session_manager.branch_session(session_id, request.run_index, user_id, access_token)
+    if user_id.startswith("guest_"):
+        raise HTTPException(status_code=404, detail="Guest sessions cannot be branched.")
+    loop = asyncio.get_running_loop()
+    new_session_id = await loop.run_in_executor(None, lambda: session_manager.branch_session(session_id, request.run_index, user_id, access_token))
     if new_session_id:
         return {"status": "success", "new_session_id": new_session_id}
     raise HTTPException(status_code=404, detail="Oturum veya geçersiz index bulunamadı")
@@ -938,7 +1066,8 @@ def branch_session(session_id: str, request: BranchRequest, http_request: Reques
 # ─── Settings Endpoints ───────────────────────────────────────────────────────
 
 @app.get("/api/settings")
-def get_settings():
+def get_settings(request: Request):
+    user_id, access_token = _session_identity(request)
     return {
         "models_dir": Config.MODELS_DIR,
         "airllm_threshold": Config.AIRLLM_THRESHOLD_GB,
@@ -952,7 +1081,8 @@ def get_settings():
 
 
 @app.post("/api/settings")
-def update_settings(req: SettingsRequest):
+def update_settings(req: SettingsRequest, request: Request):
+    user_id, access_token = _session_identity(request)
     try:
         Config.set_models_dir(req.models_dir)
         Config.set_airllm_threshold(req.airllm_threshold)
@@ -987,7 +1117,8 @@ def generate_title(request: TitleRequest):
 
 
 @app.get("/api/logs")
-def get_logs():
+def get_logs(request: Request):
+    user_id, access_token = _session_identity(request)
     try:
         if os.path.exists("app.log"):
             with open("app.log", "r", encoding="utf-8") as f:
@@ -998,10 +1129,115 @@ def get_logs():
         return {"logs": f"Log okuma hatası: {str(e)}"}
 
 
+# ─── Admin Panel API ────────────────────────────────────────────────────────
+@app.get("/api/admin/metrics")
+@limiter.limit("30/minute")
+def get_admin_metrics(request: Request):
+    admin_key = request.headers.get("X-Admin-Key", "")
+    if not admin_manager.authenticate(admin_key):
+        raise HTTPException(status_code=401, detail="Yetkisiz erişim (Invalid Admin Key)")
+    return admin_manager.get_metrics()
+
+
+# ─── Persona Endpoints ────────────────────────────────────────────────────────
+
+@app.get("/api/personas")
+def get_personas(request: Request):
+    return PersonaManager.get_all()
+
+@app.post("/api/personas")
+def add_persona(request: Request, payload: PersonaRequest):
+    new_persona = PersonaManager.add_persona(
+        name=payload.name,
+        description=payload.description,
+        system_prompt=payload.system_prompt,
+        color=payload.color
+    )
+    return new_persona
+
+@app.delete("/api/personas/{persona_id}")
+def delete_persona(request: Request, persona_id: str):
+    success = PersonaManager.delete_persona(persona_id)
+    if not success:
+        raise HTTPException(status_code=404, detail="Persona bulunamadı")
+    return {"status": "success"}
+
+# ─── Code Sandbox Endpoints ───────────────────────────────────────────────────
+
+@app.post("/api/code/run")
+@limiter.limit("20/minute")
+def run_code(request: Request, payload: CodeRunRequest):
+    if payload.language.lower() != "python":
+        raise HTTPException(status_code=400, detail="Sadece Python destekleniyor (Güvenlik gereği).")
+
+    # Basit güvenlik filtresi (çok ilkel)
+    forbidden = ["os.system", "subprocess", "rm -rf", "shutil.rmtree", "eval(", "exec("]
+    if any(f in payload.code for f in forbidden):
+        return {"output": "Güvenlik uyarısı: Yasaklı komut kullanımı tespit edildi."}
+
+    try:
+        with tempfile.NamedTemporaryFile(mode='w', suffix='.py', delete=False, encoding='utf-8') as f:
+            f.write(payload.code)
+            temp_path = f.name
+        
+        result = subprocess.run(
+            ["python", temp_path],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            encoding='utf-8'
+        )
+        
+        os.remove(temp_path)
+        
+        output = result.stdout
+        if result.stderr:
+            output += f"\n[ERROR]\n{result.stderr}"
+            
+        return {"output": output or "Program başarılı (Çıktı yok)."}
+        
+    except subprocess.TimeoutExpired:
+        if os.path.exists(temp_path):
+            os.remove(temp_path)
+        return {"output": "Hata: Kod zaman aşımına uğradı (Timeout 10s)."}
+    except Exception as e:
+        return {"output": f"Sistem hatası: {str(e)}"}
+
+@app.post("/api/analyze/spreadsheet")
+async def analyze_spreadsheet(file: UploadFile = File(...)):
+    try:
+        import pandas as pd
+        
+        content = await file.read()
+        filename = file.filename.lower()
+        
+        if filename.endswith(".csv"):
+            df = pd.read_csv(io.BytesIO(content))
+        elif filename.endswith((".xls", ".xlsx")):
+            df = pd.read_excel(io.BytesIO(content))
+        else:
+            raise HTTPException(status_code=400, detail="Sadece CSV ve Excel formatları desteklenmektedir.")
+            
+        summary = {
+            "rows": len(df),
+            "columns": list(df.columns),
+            "head": df.head(5).to_dict(orient="records"),
+            "dtypes": {col: str(dtype) for col, dtype in df.dtypes.items()},
+        }
+        
+        # Temel sayısal istatistikler
+        numeric_df = df.select_dtypes(include=['number'])
+        if not numeric_df.empty:
+            summary["describe"] = numeric_df.describe().to_dict()
+            
+        return {"summary": summary, "filename": file.filename}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Dosya analizi başarısız: {str(e)}")
 
 
 if __name__ == "__main__":
     import uvicorn
     host = os.getenv("HOST", "127.0.0.1")
     port = int(os.getenv("PORT", "8019"))
-    uvicorn.run(app, host=host, port=port)
+    workers = int(os.getenv("WORKERS", "4"))
+    uvicorn.run("app:app", host=host, port=port, workers=workers)

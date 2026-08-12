@@ -15,8 +15,11 @@ import RAGDialog from './RAGDialog'
 import { useQueryState } from 'nuqs'
 import { Skeleton } from '@/components/ui/skeleton'
 import GenerationSettings from './GenerationSettings'
+import PersonaDialog from './PersonaDialog'
 import Scratchpad from './Scratchpad'
-import { Pin } from 'lucide-react'
+import { Pin, Server } from 'lucide-react'
+import { useRouter } from 'next/navigation'
+import { WorkspaceSelector } from './WorkspaceSelector'
 
 const SidebarHeader = () => (
   <div className="flex items-center gap-2">
@@ -71,6 +74,8 @@ const Sidebar = () => {
   const [isScratchpadOpen, setIsScratchpadOpen] = useState(false)
   const [agentId] = useQueryState('agent')
   const [, setSessionId] = useQueryState('session')
+
+  const router = useRouter()
 
   useEffect(() => {
     setIsMounted(true)
@@ -128,6 +133,7 @@ const Sidebar = () => {
           disabled={messages.length === 0}
           onClick={handleNewChat}
         />
+        <WorkspaceSelector />
         <Button
           onClick={() => setIsScratchpadOpen(!isScratchpadOpen)}
           size="lg"
@@ -179,8 +185,17 @@ const Sidebar = () => {
               <SystemMonitor />
               <RAGDialog />
               <GenerationSettings />
+              <PersonaDialog />
               <PluginsDialog />
               <SettingsDialog />
+              <Button
+                onClick={() => router.push('/admin')}
+                variant="ghost"
+                className="w-full justify-start text-xs font-medium uppercase text-muted-foreground hover:bg-accent hover:text-primary transition-colors"
+              >
+                <Server size={14} className="mr-2" />
+                Admin Panel
+              </Button>
             </div>
           </>
         )}

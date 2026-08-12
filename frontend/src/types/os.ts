@@ -202,7 +202,10 @@ export interface ChatMessage {
   modelName2?: string
   streamingError?: boolean
   streamingError2?: boolean
+  statusMessage?: string
   created_at: number
+  time?: string
+  time2?: string
   tool_calls?: ToolCall[]
   extra_data?: {
     reasoning_steps?: ReasoningSteps[]
@@ -213,6 +216,7 @@ export interface ChatMessage {
   videos?: VideoData[]
   audio?: AudioData[]
   response_audio?: ResponseAudio
+  sources?: {title: string, url: string}[]
 }
 
 export interface AgentDetails {
@@ -230,6 +234,14 @@ export interface TeamDetails {
 
   // Model
   model?: Model
+}
+
+export interface Persona {
+  id: string
+  name: string
+  description: string
+  system_prompt: string
+  color: string
 }
 
 export interface ImageData {

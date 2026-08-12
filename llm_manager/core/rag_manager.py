@@ -29,7 +29,7 @@ class RAGManager:
     def __init__(
         self,
         storage_path: str = "rag_vectorstore",
-        collection_name: str = "lumina_rag_v2",
+        collection_name: str = "lumina_rag_hybrid_v1", # Changed name for hybrid schema
         chunk_size: int = 500,
         chunk_overlap: int = 50,
         top_k: int = 5,
@@ -40,14 +40,15 @@ class RAGManager:
         self.chunk_overlap = chunk_overlap
         self.top_k = top_k
 
-        self._model = None   # Lazy-loaded embedder
+        self._model = None   # Lazy-loaded dense embedder
+        self._sparse_model = None # Lazy-loaded sparse embedder (BM25)
         self._client = None  # Lazy-loaded Qdrant
         self._doc_meta: Dict[str, Dict] = {}  # doc_id → {name, hash, chunk_count}
-        self._metadata_path = os.path.join(storage_path, "documents.json")
+        self._metadata_path = os.path.join(storage_path, "documents_hybrid.json")
 
         os.makedirs(storage_path, exist_ok=True)
         self._load_metadata()
-        logger.info("RAGManager başlatıldı.")
+        logger.info("RAGManager (Hybrid) başlatıldı.")
 
     def _load_metadata(self) -> None:
         try:
@@ -98,15 +99,25 @@ class RAGManager:
 
         if self._model is None:
             self._model = CloudEmbedder(valid_key)
-            logger.info("RAG: Embedder (Gemini API text-embedding-004) yüklendi. (Sıfır Yerel RAM)")
+            logger.info("RAG: Dense Embedder (Gemini API) yüklendi. (Sıfır Yerel RAM)")
             
         return self._model
+
+    def _get_sparse_embedder(self):
+        if self._sparse_model is None:
+            try:
+                from fastembed import SparseTextEmbedding
+                self._sparse_model = SparseTextEmbedding(model_name="Qdrant/bm25")
+                logger.info("RAG: BM25 Sparse Embedder yüklendi.")
+            except ImportError:
+                raise RuntimeError("fastembed paketi yüklü değil.")
+        return self._sparse_model
 
     def _get_client(self):
         if self._client is None:
             try:
                 from qdrant_client import QdrantClient
-                from qdrant_client.models import Distance, VectorParams
+                from qdrant_client.models import Distance, VectorParams, SparseVectorParams, SparseIndexParams
 
                 self._client = QdrantClient(path=self.storage_path)
 
@@ -115,11 +126,18 @@ class RAGManager:
                 if self.collection_name not in existing:
                     self._client.create_collection(
                         collection_name=self.collection_name,
-                        vectors_config=VectorParams(size=768, distance=Distance.COSINE),
+                        vectors_config={
+                            "dense": VectorParams(size=768, distance=Distance.COSINE)
+                        },
+                        sparse_vectors_config={
+                            "sparse": SparseVectorParams(
+                                index=SparseIndexParams(on_disk=False)
+                            )
+                        }
                     )
-                    logger.info(f"RAG: '{self.collection_name}' koleksiyonu oluşturuldu.")
+                    logger.info(f"RAG: '{self.collection_name}' (Hybrid) koleksiyonu oluşturuldu.")
                 else:
-                    logger.info(f"RAG: '{self.collection_name}' koleksiyonu mevcut.")
+                    logger.info(f"RAG: '{self.collection_name}' (Hybrid) koleksiyonu mevcut.")
             except ImportError:
                 raise RuntimeError("qdrant-client paketi yüklü değil.")
         return self._client
@@ -185,24 +203,31 @@ class RAGManager:
         if not chunks:
             return {"status": "error", "message": "Metin chunk'lanamadı."}
 
-        embedder = self._get_embedder()
-        vectors = embedder.encode(chunks, show_progress_bar=False).tolist()
+        dense_embedder = self._get_embedder()
+        sparse_embedder = self._get_sparse_embedder()
+        
+        dense_vectors = dense_embedder.encode(chunks, show_progress_bar=False).tolist()
+        sparse_vectors = list(sparse_embedder.embed(chunks))
 
         client = self._get_client()
-        points = [
-            PointStruct(
-                id=str(uuid.uuid4()),
-                vector=vec,
-                payload={
-                    "text": chunk,
-                    "doc_id": doc_id,
-                    "filename": filename,
-                    "user_id": user_id,
-                    "chunk_idx": i,
-                },
+        points = []
+        for i, (chunk, d_vec, s_vec) in enumerate(zip(chunks, dense_vectors, sparse_vectors)):
+            points.append(
+                PointStruct(
+                    id=str(uuid.uuid4()),
+                    vector={
+                        "dense": d_vec,
+                        "sparse": {"indices": s_vec.indices.tolist(), "values": s_vec.values.tolist()}
+                    },
+                    payload={
+                        "text": chunk,
+                        "doc_id": doc_id,
+                        "filename": filename,
+                        "user_id": user_id,
+                        "chunk_idx": i,
+                    },
+                )
             )
-            for i, (chunk, vec) in enumerate(zip(chunks, vectors))
-        ]
         client.upsert(collection_name=self.collection_name, points=points)
 
         self._doc_meta[doc_id] = {
@@ -215,7 +240,7 @@ class RAGManager:
         }
         self._save_metadata()
 
-        logger.info(f"RAG: '{filename}' ingested → {len(chunks)} chunk, doc_id={doc_id}")
+        logger.info(f"RAG (Hybrid): '{filename}' ingested → {len(chunks)} chunk, doc_id={doc_id}")
         return {
             "status": "ok",
             "doc_id": doc_id,
@@ -224,35 +249,52 @@ class RAGManager:
         }
 
     def query(self, question: str, user_id: str = "default") -> str:
-        """Retrieve top-k relevant chunks and return formatted context string."""
-        from qdrant_client.models import Filter, FieldCondition, MatchValue
+        """Retrieve top-k relevant chunks via BM25 + Dense Hybrid Search (RRF) and return formatted context string."""
+        from qdrant_client.models import Filter, FieldCondition, MatchValue, Prefetch, FusionQuery, Fusion
 
-        embedder = self._get_embedder()
-        vec = embedder.encode([question], show_progress_bar=False)[0].tolist()
+        dense_embedder = self._get_embedder()
+        sparse_embedder = self._get_sparse_embedder()
+        
+        d_vec = dense_embedder.encode([question], show_progress_bar=False)[0].tolist()
+        s_vec = list(sparse_embedder.embed([question]))[0]
+        
         client = self._get_client()
 
         search_filter = Filter(
             must=[FieldCondition(key="user_id", match=MatchValue(value=user_id))]
         )
-        results = client.search(
+        
+        results = client.query_points(
             collection_name=self.collection_name,
-            query_vector=vec,
+            prefetch=[
+                Prefetch(
+                    query=d_vec,
+                    using="dense",
+                    limit=self.top_k,
+                ),
+                Prefetch(
+                    query={"indices": s_vec.indices.tolist(), "values": s_vec.values.tolist()},
+                    using="sparse",
+                    limit=self.top_k,
+                ),
+            ],
+            query=FusionQuery(fusion=Fusion.RRF),
             limit=self.top_k,
             query_filter=search_filter,
         )
 
-        if not results:
+        if not results.points:
             return ""
 
         context_parts = []
-        for hit in results:
+        for hit in results.points:
             filename = hit.payload.get("filename", "bilinmeyen")
             text = hit.payload.get("text", "")
             score = round(hit.score, 3)
-            context_parts.append(f"[{filename} | skor={score}]\n{text}")
+            context_parts.append(f"[{filename} | RRF skor={score}]\n{text}")
 
         context = "\n\n---\n\n".join(context_parts)
-        return f"[RAG BAĞLAMI — Bilgi Tabanından Alınan İlgili Parçalar]\n{context}\n[RAG SONU]"
+        return f"[RAG BAĞLAMI — Bilgi Tabanından (Hibrit BM25) Alınan İlgili Parçalar]\n{context}\n[RAG SONU]"
 
     def list_documents(self, user_id: str = "default") -> List[Dict]:
         return [

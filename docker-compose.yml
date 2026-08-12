@@ -8,8 +8,6 @@ services:
       dockerfile: Dockerfile
     container_name: lumina-backend
     restart: unless-stopped
-    ports:
-      - "8019:8019"
     env_file:
       - .env
     environment:
@@ -41,14 +39,29 @@ services:
       dockerfile: Dockerfile.frontend
     container_name: lumina-frontend
     restart: unless-stopped
-    ports:
-      - "3000:3000"
     environment:
       - BACKEND_URL=http://backend:8019
       - NEXT_TELEMETRY_DISABLED=1
     depends_on:
       backend:
         condition: service_healthy
+    networks:
+      - lumina-net
+
+  # ─── Nginx ────────────────────────────────────────────────────────────────
+  nginx:
+    image: nginx:alpine
+    container_name: lumina-nginx
+    restart: unless-stopped
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      backend:
+        condition: service_healthy
+      frontend:
+        condition: service_started
     networks:
       - lumina-net
 

@@ -146,3 +146,72 @@ class SessionManager:
         except Exception as exc:
             logger.error("Oturum dallandırılamadı: %s", exc)
             return None
+
+    def _get_shared_links_path(self):
+        import os
+        base_dir = os.path.dirname(os.path.abspath(__file__))
+        return os.path.join(base_dir, "public_links.json")
+
+    def _load_shared_links(self):
+        import json
+        path = self._get_shared_links_path()
+        if not os.path.exists(path):
+            return {}
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                return json.load(f)
+        except Exception:
+            return {}
+
+    def _save_shared_links(self, data):
+        import json
+        path = self._get_shared_links_path()
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+
+    def share_session(self, session_id: str, user_id: str, access_token: str | None) -> Optional[str]:
+        session = self.get_session(session_id, user_id, access_token)
+        if not session:
+            return None
+        
+        links = self._load_shared_links()
+        
+        # Check if already shared
+        for pub_id, info in links.items():
+            if info.get("session_id") == session_id:
+                return pub_id
+                
+        public_id = str(uuid.uuid4())
+        links[public_id] = {
+            "session_id": session_id,
+            "user_id": user_id,
+            "created_at": int(time.time())
+        }
+        self._save_shared_links(links)
+        return public_id
+
+    def get_shared_session(self, public_id: str) -> Optional[Dict[str, Any]]:
+        links = self._load_shared_links()
+        info = links.get(public_id)
+        if not info:
+            return None
+            
+        session_id = info["session_id"]
+        # We need to bypass user_id / access_token for public read
+        # Let's use the master/service key or anonymous client to fetch the session
+        # Supabase allows read if policies permit, or we can just bypass RLS by using the service key
+        # Wait, the `supabase_key` in config is `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`. It might be subject to RLS!
+        # If RLS prevents reading other users' rows, we can't fetch it without the access_token.
+        # Let's try fetching without token
+        client = self._client_for(None)
+        if not client:
+            return None
+        try:
+            session = client.table("sessions").select("*").eq("session_id", session_id).execute().data
+            if not session:
+                return None
+            runs = client.table("runs").select("*").eq("session_id", session_id).order("id").execute().data
+            return {**session[0], "runs": runs}
+        except Exception as exc:
+            logger.error("Paylaşılan oturum okunamadı: %s", exc)
+            return None

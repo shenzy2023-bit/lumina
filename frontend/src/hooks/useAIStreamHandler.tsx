@@ -80,13 +80,9 @@ const useAIChatStreamHandler = () => {
         // Remove last empty assistant placeholder
         messagesToSend.pop()
 
-        const systemPromptMap: Record<string, string> = {
-          creative: 'Sen yaratıcı, sınırları zorlayan, özgün fikirler üreten bir yapay zekasın.',
-          technical: 'Sen analitik düşünen, sadece doğrulanmış kesin bilgiler veren, kısa ve öz bir teknik uzmansın.',
-          senior_python: 'Sen 10+ yıllık deneyime sahip bir Kıdemli Python Geliştiricisisin. Kodların PEP8 standardında olmalı.',
-          social_media: 'Sen bir sosyal medya stratejisti ve metin yazarısın. İçerikler viral olmaya yatkın, dikkat çekici olmalı.'
-        }
-        const sysPrompt = systemPromptMap[persona] || undefined
+        const personasList = useStore.getState().personas || []
+        const currentPersonaObj = personasList.find(p => p.id === persona)
+        const sysPrompt = currentPersonaObj?.system_prompt || undefined
 
         const attachedImagesStore = useStore.getState().attachedImages
         const attachedImagesPayload = attachedImagesStore.length > 0 ? attachedImagesStore.map(img => img.dataUrl) : undefined
@@ -135,17 +131,28 @@ const useAIChatStreamHandler = () => {
             return newM
           })
 
+          const start1 = performance.now();
+          const start2 = performance.now();
+
           const [res1, res2] = await Promise.allSettled([
             fetch('/api/chat', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json', ...authHeaders },
               body: JSON.stringify({ ...requestData, stream: false })
-            }).then(r => r.json()),
+            }).then(async r => {
+              const data = await r.json();
+              data.time = ((performance.now() - start1) / 1000).toFixed(2);
+              return data;
+            }),
             fetch('/api/chat', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json', ...authHeaders },
               body: JSON.stringify(reqData2)
-            }).then(r => r.json())
+            }).then(async r => {
+              const data = await r.json();
+              data.time = ((performance.now() - start2) / 1000).toFixed(2);
+              return data;
+            })
           ])
 
           let finalSessionId = sessionId
@@ -157,13 +164,20 @@ const useAIChatStreamHandler = () => {
             const newMessages = [...prevMessages]
             const lastMessage = newMessages[newMessages.length - 1]
             if (lastMessage && lastMessage.role === 'agent') {
-              if (res1.status === 'fulfilled') lastMessage.content = res1.value.response
+              if (res1.status === 'fulfilled') {
+                lastMessage.content = res1.value.response;
+                lastMessage.time = res1.value.time;
+              }
               else { lastMessage.streamingError = true; lastMessage.content = 'Error: ' + String(res1.reason) }
-              if (res2.status === 'fulfilled') lastMessage.content2 = res2.value.response
+              if (res2.status === 'fulfilled') {
+                lastMessage.content2 = res2.value.response;
+                lastMessage.time2 = res2.value.time;
+              }
               else { lastMessage.streamingError2 = true; lastMessage.content2 = 'Error: ' + String(res2.reason) }
             }
             return newMessages
           })
+          setIsStreaming(false)
           return
         }
 
@@ -202,6 +216,17 @@ const useAIChatStreamHandler = () => {
             try {
               const parsed = JSON.parse(jsonStr)
 
+              if (parsed.status) {
+                setMessages((prevMessages) => {
+                  const newMessages = [...prevMessages]
+                  const lastMessage = newMessages[newMessages.length - 1]
+                  if (lastMessage && lastMessage.role === 'agent') {
+                    lastMessage.statusMessage = parsed.status
+                  }
+                  return newMessages
+                })
+              }
+
               if (parsed.error) {
                 setMessages((prevMessages) => {
                   const newMessages = [...prevMessages]
@@ -230,6 +255,16 @@ const useAIChatStreamHandler = () => {
               if (parsed.done) {
                 if (parsed.session_id && parsed.session_id !== sessionId) {
                   setSessionId(parsed.session_id, { shallow: true })
+                }
+                if (parsed.sources && parsed.sources.length > 0) {
+                  setMessages((prevMessages) => {
+                    const newMessages = [...prevMessages]
+                    const lastMessage = newMessages[newMessages.length - 1]
+                    if (lastMessage && lastMessage.role === 'agent') {
+                      lastMessage.sources = parsed.sources
+                    }
+                    return newMessages
+                  })
                 }
               }
             } catch {

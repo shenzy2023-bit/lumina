@@ -121,9 +121,67 @@ const HorizontalRule = ({ className, ...props }: HorizontalRuleProps) => (
   />
 )
 
-const InlineCode: FC<PreparedTextProps> = ({ children }) => {
+const InlineCode = ({ className, children, ...props }: any) => {
+  const [output, setOutput] = useState<string | null>(null)
+  const [isRunning, setIsRunning] = useState(false)
+  
+  const match = /language-(\w+)/.exec(className || '')
+  const language = match ? match[1] : ''
+  const isPython = language.toLowerCase() === 'python' || language.toLowerCase() === 'py'
+  const isBlock = String(children).includes('\n')
+
+  const handleRun = async () => {
+    setIsRunning(true)
+    try {
+      const res = await fetch('/api/code/run', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: String(children).replace(/\n$/, ''), language: 'python' })
+      })
+      const data = await res.json()
+      setOutput(data.output || 'No output')
+    } catch (err) {
+      setOutput('Execution failed.')
+    } finally {
+      setIsRunning(false)
+    }
+  }
+
+  if (isBlock) {
+    return (
+      <div className="relative my-4 rounded-xl overflow-hidden border border-border bg-background-secondary/50 font-dmmono">
+        <div className="flex items-center justify-between px-4 py-2 bg-accent/30 border-b border-border text-xs text-muted-foreground">
+          <span>{language || 'text'}</span>
+          {isPython && (
+            <button 
+              onClick={handleRun}
+              disabled={isRunning}
+              className="flex items-center gap-1 text-primary hover:text-primary/80 transition-colors bg-primary/10 px-2 py-1 rounded"
+            >
+              {isRunning ? 'Çalışıyor...' : 'Çalıştır ▶'}
+            </button>
+          )}
+        </div>
+        <pre className="p-4 overflow-x-auto text-sm">
+          <code className={className} {...filterProps(props)}>
+            {children}
+          </code>
+        </pre>
+        {output !== null && (
+          <div className="p-4 bg-black/40 border-t border-border text-xs font-mono text-green-400">
+            <div className="flex justify-between items-center mb-2">
+              <span className="text-muted-foreground">Terminal Çıktısı:</span>
+              <button onClick={() => setOutput(null)} className="text-muted-foreground hover:text-white">Kapat (X)</button>
+            </div>
+            <pre className="whitespace-pre-wrap">{output}</pre>
+          </div>
+        )}
+      </div>
+    )
+  }
+
   return (
-    <code className="relative whitespace-pre-wrap rounded-sm bg-background-secondary/50 p-1">
+    <code className={cn("relative whitespace-pre-wrap rounded-sm bg-background-secondary/50 p-1", className)} {...filterProps(props)}>
       {children}
     </code>
   )
@@ -271,6 +329,7 @@ export const components = {
   hr: HorizontalRule,
   blockquote: Blockquote,
   code: InlineCode,
+  pre: ({ children }: any) => <>{children}</>,
   a: AnchorLink,
   img: Img,
   p: Paragraph,

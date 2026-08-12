@@ -8,6 +8,7 @@ import Audios from './Multimedia/Audios'
 import { memo } from 'react'
 import AgentThinkingLoader from './AgentThinkingLoader'
 import { CouncilViewer } from './CouncilViewer'
+import ChartViewer from './ChartViewer'
 
 import Tooltip from '@/components/ui/tooltip'
 import { branchSessionAPI } from '@/api/os'
@@ -18,6 +19,55 @@ import { Pin, GitBranch } from 'lucide-react'
 interface MessageProps {
   message: ChatMessage
   runIndex?: number
+}
+
+const renderContentWithCharts = (text: string) => {
+  if (!text) return null
+  
+  if (text.includes('<council_')) {
+    return <CouncilViewer content={text} />
+  }
+
+  const chartRegex = /<chart\s+type=["'](.*?)["'](?:\s+title=["'](.*?)["'])?>([\s\S]*?)<\/chart>/gi;
+  const elements = [];
+  let lastIndex = 0;
+  let match;
+
+  while ((match = chartRegex.exec(text)) !== null) {
+    if (match.index > lastIndex) {
+      elements.push(
+        <MarkdownRenderer key={`md-${lastIndex}`}>
+          {text.substring(lastIndex, match.index)}
+        </MarkdownRenderer>
+      );
+    }
+
+    const type = match[1];
+    const title = match[2];
+    const dataStr = match[3].trim();
+    let data = [];
+    try {
+      data = JSON.parse(dataStr);
+    } catch (e) {
+      console.error("Chart JSON parse error:", e);
+    }
+
+    elements.push(
+      <ChartViewer key={`chart-${match.index}`} type={type} title={title} data={data} />
+    );
+
+    lastIndex = chartRegex.lastIndex;
+  }
+
+  if (lastIndex < text.length) {
+    elements.push(
+      <MarkdownRenderer key={`md-${lastIndex}`}>
+        {text.substring(lastIndex)}
+      </MarkdownRenderer>
+    );
+  }
+
+  return <>{elements}</>;
 }
 
 const AgentMessage = ({ message, runIndex }: MessageProps) => {
@@ -42,11 +92,7 @@ const AgentMessage = ({ message, runIndex }: MessageProps) => {
   } else if (message.content) {
     messageContent = (
       <div className="flex w-full flex-col gap-4">
-        {message.content.includes('<council_') ? (
-          <CouncilViewer content={message.content} />
-        ) : (
-          <MarkdownRenderer>{message.content}</MarkdownRenderer>
-        )}
+        {renderContentWithCharts(message.content)}
         {message.videos && message.videos.length > 0 && (
           <Videos videos={message.videos} />
         )}
@@ -62,7 +108,7 @@ const AgentMessage = ({ message, runIndex }: MessageProps) => {
     if (!message.response_audio.transcript) {
       messageContent = (
         <div className="mt-2 flex items-start">
-          <AgentThinkingLoader />
+          <AgentThinkingLoader statusMessage={message.statusMessage} />
         </div>
       )
     } else {
@@ -80,7 +126,7 @@ const AgentMessage = ({ message, runIndex }: MessageProps) => {
   } else {
     messageContent = (
       <div className="mt-2">
-        <AgentThinkingLoader />
+        <AgentThinkingLoader statusMessage={message.statusMessage} />
       </div>
     )
   }
@@ -90,26 +136,40 @@ const AgentMessage = ({ message, runIndex }: MessageProps) => {
       <div className="flex w-full flex-col font-dmmono">
         <div className="flex w-full gap-4">
           {/* Model 1 */}
-          <div className="flex-1 flex flex-col gap-2 p-4 rounded-xl border border-primary/20 bg-accent/30 relative">
-            <div className="absolute -top-3 left-4 bg-background px-2 text-[10px] text-primary uppercase font-bold border border-primary/20 rounded-md">
-              {message.modelName || 'Model 1'}
+          <div className="flex-1 flex flex-col justify-between gap-2 p-4 rounded-xl border border-primary/20 bg-accent/30 relative">
+            <div>
+              <div className="absolute -top-3 left-4 bg-background px-2 text-[10px] text-primary uppercase font-bold border border-primary/20 rounded-md">
+                {message.modelName || 'Model 1'}
+              </div>
+              {message.streamingError ? (
+                <p className="text-destructive text-sm">{message.content || 'Oops! Bir hata oluştu.'}</p>
+              ) : (
+                <MarkdownRenderer>{message.content}</MarkdownRenderer>
+              )}
             </div>
-            {message.streamingError ? (
-              <p className="text-destructive text-sm">{message.content || 'Oops! Bir hata oluştu.'}</p>
-            ) : (
-              <MarkdownRenderer>{message.content}</MarkdownRenderer>
+            {message.time && (
+              <div className="text-[10px] text-primary/60 self-end mt-2">
+                Yanıt süresi: {message.time}sn
+              </div>
             )}
           </div>
           
           {/* Model 2 */}
-          <div className="flex-1 flex flex-col gap-2 p-4 rounded-xl border border-primary/20 bg-accent/30 relative">
-            <div className="absolute -top-3 left-4 bg-background px-2 text-[10px] text-primary uppercase font-bold border border-primary/20 rounded-md">
-              {message.modelName2 || 'Model 2'}
+          <div className="flex-1 flex flex-col justify-between gap-2 p-4 rounded-xl border border-primary/20 bg-accent/30 relative">
+            <div>
+              <div className="absolute -top-3 left-4 bg-background px-2 text-[10px] text-primary uppercase font-bold border border-primary/20 rounded-md">
+                {message.modelName2 || 'Model 2'}
+              </div>
+              {message.streamingError2 ? (
+                <p className="text-destructive text-sm">{message.content2 || 'Oops! Bir hata oluştu.'}</p>
+              ) : (
+                <MarkdownRenderer>{message.content2}</MarkdownRenderer>
+              )}
             </div>
-            {message.streamingError2 ? (
-              <p className="text-destructive text-sm">{message.content2 || 'Oops! Bir hata oluştu.'}</p>
-            ) : (
-              <MarkdownRenderer>{message.content2}</MarkdownRenderer>
+            {message.time2 && (
+              <div className="text-[10px] text-primary/60 self-end mt-2">
+                Yanıt süresi: {message.time2}sn
+              </div>
             )}
           </div>
         </div>
@@ -173,6 +233,25 @@ const AgentMessage = ({ message, runIndex }: MessageProps) => {
         <div className="text-md rounded-lg font-geist text-secondary prose-p:my-2">
           {messageContent}
         </div>
+        {message.sources && message.sources.length > 0 && (
+          <div className="mt-3 border-t border-neutral-700 pt-2 font-geist">
+            <p className="text-xs text-neutral-500 mb-2">Kaynaklar</p>
+            <div className="flex flex-col gap-1">
+              {message.sources.map((s, idx) => (
+                <a 
+                  key={idx} 
+                  href={s.url} 
+                  target="_blank" 
+                  rel="noopener noreferrer"
+                  className="text-xs text-blue-400 hover:underline flex items-center gap-1"
+                >
+                  <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path><polyline points="15 3 21 3 21 9"></polyline><line x1="10" y1="14" x2="21" y2="3"></line></svg>
+                  {s.title}
+                </a>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
     </div>
   )

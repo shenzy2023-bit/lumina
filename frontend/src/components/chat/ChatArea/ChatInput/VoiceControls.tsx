@@ -1,11 +1,13 @@
 'use client'
 import { useState, useRef, useCallback, useEffect } from 'react'
-import { Mic, MicOff, Volume2, VolumeX, Loader2 } from 'lucide-react'
+import { Mic, MicOff, Volume2, VolumeX, Loader2, Phone, PhoneOff } from 'lucide-react'
 import { toast } from 'sonner'
 
 interface VoiceControlsProps {
   onTranscript: (text: string) => void
   textToSpeak?: string
+  isStreaming?: boolean
+  onAutoSubmit?: () => void
 }
 
 type RecognitionEvent = { results: ArrayLike<ArrayLike<{ transcript: string }>> }
@@ -19,11 +21,12 @@ type RecognitionInstance = {
 }
 type RecognitionConstructor = new () => RecognitionInstance
 
-export default function VoiceControls({ onTranscript, textToSpeak }: VoiceControlsProps) {
+export default function VoiceControls({ onTranscript, textToSpeak, isStreaming, onAutoSubmit }: VoiceControlsProps) {
   const [isRecording, setIsRecording] = useState(false)
   const [isTTSLoading, setIsTTSLoading] = useState(false)
   const [isTTSPlaying, setIsTTSPlaying] = useState(false)
   const [isTTSEnabled, setIsTTSEnabled] = useState(false)
+  const [isContinuousVoice, setIsContinuousVoice] = useState(false)
   
   const mediaRecorderRef = useRef<MediaRecorder | null>(null)
   const chunksRef = useRef<Blob[]>([])
@@ -85,6 +88,9 @@ export default function VoiceControls({ onTranscript, textToSpeak }: VoiceContro
       if (text) {
         onTranscript(text)
         toast.success('Ses metne dönüştürüldü!')
+        if (isContinuousVoice && onAutoSubmit) {
+          setTimeout(() => onAutoSubmit(), 500)
+        }
       } else {
         toast.warning('Ses anlaşılamadı, tekrar deneyin.')
       }
@@ -113,6 +119,9 @@ export default function VoiceControls({ onTranscript, textToSpeak }: VoiceContro
       const transcript = event.results[0][0].transcript
       onTranscript(transcript)
       toast.success('Tarayıcı STT ile metin alındı.')
+      if (isContinuousVoice && onAutoSubmit) {
+        setTimeout(() => onAutoSubmit(), 500)
+      }
     }
     recognition.onerror = () => toast.error('Ses tanıma başarısız.')
     recognition.start()
@@ -150,6 +159,9 @@ export default function VoiceControls({ onTranscript, textToSpeak }: VoiceContro
       audio.onended = () => {
         setIsTTSPlaying(false)
         URL.revokeObjectURL(url)
+        if (isContinuousVoice) {
+          setTimeout(() => startRecording(), 500)
+        }
       }
       audio.onerror = () => {
         setIsTTSPlaying(false)
@@ -170,7 +182,12 @@ export default function VoiceControls({ onTranscript, textToSpeak }: VoiceContro
     utterance.lang = 'tr-TR'
     utterance.rate = 1.0
     utterance.onstart = () => setIsTTSPlaying(true)
-    utterance.onend = () => setIsTTSPlaying(false)
+    utterance.onend = () => {
+      setIsTTSPlaying(false)
+      if (isContinuousVoice) {
+        setTimeout(() => startRecording(), 500)
+      }
+    }
     speechSynthesis.speak(utterance)
   }
 
@@ -222,6 +239,32 @@ export default function VoiceControls({ onTranscript, textToSpeak }: VoiceContro
         ) : (
           <Volume2 size={16} />
         )}
+      </button>
+
+      {/* Continuous Voice Mode toggle */}
+      <button
+        onClick={() => {
+          if (!isContinuousVoice) {
+            setIsContinuousVoice(true)
+            setIsTTSEnabled(true)
+            startRecording()
+            toast.success('Sesli Konuşma Modu (Continuous) açıldı.')
+          } else {
+            setIsContinuousVoice(false)
+            stopRecording()
+            stopSpeaking()
+            toast.success('Sesli Konuşma Modu (Continuous) kapatıldı.')
+          }
+        }}
+        className={`rounded-xl p-2.5 transition-all duration-200 ${
+          isContinuousVoice
+            ? 'bg-blue-500 text-white shadow-lg shadow-blue-500/30 animate-pulse'
+            : 'text-muted-foreground hover:bg-accent/50 hover:text-primary'
+        }`}
+        title={isContinuousVoice ? 'Sürekli konuşmayı kapat' : 'Sürekli konuşmayı başlat (Hands-free)'}
+        disabled={isTTSLoading}
+      >
+        {isContinuousVoice ? <PhoneOff size={16} /> : <Phone size={16} />}
       </button>
     </div>
   )

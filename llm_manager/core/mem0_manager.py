@@ -15,10 +15,17 @@ class Mem0Manager:
         return cls._instance
 
     def __init__(self):
+        self._memory_instances = {}
         try:
             import mem0
         except ImportError:
             logger.error("mem0ai kütüphanesi bulunamadı! 'pip install mem0ai' çalıştırın.")
+            
+    def _get_memory_instance(self, api_key: str):
+        if api_key not in self._memory_instances:
+            from mem0 import Memory
+            self._memory_instances[api_key] = Memory.from_config(self._get_memory_config(api_key))
+        return self._memory_instances[api_key]
 
     def _get_memory_config(self, api_key: str) -> dict:
         QDRANT_URL = os.environ.get("QDRANT_URL", "https://e59dabd1-6fe7-4842-9b38-5a3903879fb8.eu-central-1-0.aws.cloud.qdrant.io")
@@ -80,7 +87,7 @@ SADECE "EVET" VEYA "HAYIR" YAZ."""
                     logger.error("Mem0: Uygun Gemini API anahtarı bulunamadı.")
                     return
                 try:
-                    memory = Memory.from_config(self._get_memory_config(key))
+                    memory = self._get_memory_instance(key)
                     messages = [
                         {"role": "user", "content": user_message},
                         {"role": "assistant", "content": assistant_message}
@@ -108,7 +115,7 @@ SADECE "EVET" VEYA "HAYIR" YAZ."""
                 if not key:
                     return ""
                 try:
-                    memory = Memory.from_config(self._get_memory_config(key))
+                    memory = self._get_memory_instance(key)
                     memories = memory.search(query, filters={"user_id": user_id})
                     if not memories:
                         return ""

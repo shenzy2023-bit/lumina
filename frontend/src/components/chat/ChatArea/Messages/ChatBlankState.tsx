@@ -1,108 +1,18 @@
 'use client'
 
-import Link from 'next/link'
+import React from 'react'
 import { motion, Variants } from 'framer-motion'
-import Icon from '@/components/ui/icon'
-import { IconType } from '@/components/ui/icon/types'
-import React, { useState } from 'react'
+import { useStore } from '@/store'
 
-const EXTERNAL_LINKS = {
-  documentation: 'https://agno.link/agent-ui',
-  agenOS: 'https://os.agno.com',
-  agno: 'https://agno.com'
-}
-
-const TECH_ICONS = [
-  {
-    type: 'nextjs' as IconType,
-    position: 'left-0',
-    link: 'https://nextjs.org',
-    name: 'Next.js',
-    zIndex: 10
-  },
-  {
-    type: 'shadcn' as IconType,
-    position: 'left-[15px]',
-    link: 'https://ui.shadcn.com',
-    name: 'shadcn/ui',
-    zIndex: 20
-  },
-  {
-    type: 'tailwind' as IconType,
-    position: 'left-[30px]',
-    link: 'https://tailwindcss.com',
-    name: 'Tailwind CSS',
-    zIndex: 30
-  }
+const TEMPLATES = [
+  { title: "Kod İncelemesi", prompt: "Aşağıdaki kod parçasını inceleyip olası hataları ve optimizasyon fırsatlarını söyler misin?\n\n```python\n\n```" },
+  { title: "Makale Özetle", prompt: "Aşağıdaki metni okuyup bana 3 maddelik kısa bir özet çıkarır mısın?\n\n" },
+  { title: "İş Planı Hazırla", prompt: "Yeni bir SaaS projesi başlatıyorum. Bana 3 aylık bir lansman ve pazarlama planı hazırlar mısın?" },
+  { title: "İngilizce Pratik", prompt: "Benimle İngilizce pratik yapmanı istiyorum. Sen bir otel resepsiyonistisin, ben de müşteri." },
 ]
 
-interface ActionButtonProps {
-  href: string
-  variant?: 'primary'
-  text: string
-}
-
-const ActionButton = ({ href, variant, text }: ActionButtonProps) => {
-  const baseStyles =
-    'px-4 py-2 text-sm transition-colors font-dmmono tracking-tight'
-  const variantStyles = {
-    primary: 'border border-border hover:bg-neutral-800 rounded-xl'
-  }
-
-  return (
-    <Link
-      href={href}
-      target="_blank"
-      className={`${baseStyles} ${variant ? variantStyles[variant] : ''}`}
-    >
-      {text}
-    </Link>
-  )
-}
-
 const ChatBlankState = () => {
-  const [hoveredIcon, setHoveredIcon] = useState<string | null>(null)
-
-  // Animation variants for the icon
-  const iconVariants: Variants = {
-    initial: { y: 0 },
-    hover: {
-      y: -8,
-      transition: {
-        type: 'spring',
-        stiffness: 150,
-        damping: 10,
-        mass: 0.5
-      }
-    },
-    exit: {
-      y: 0,
-      transition: {
-        type: 'spring',
-        stiffness: 200,
-        damping: 15,
-        mass: 0.6
-      }
-    }
-  }
-
-  // Animation variants for the tooltip
-  const tooltipVariants: Variants = {
-    hidden: {
-      opacity: 0,
-      transition: {
-        duration: 0.15,
-        ease: 'easeInOut'
-      }
-    },
-    visible: {
-      opacity: 1,
-      transition: {
-        duration: 0.15,
-        ease: 'easeInOut'
-      }
-    }
-  }
+  const { setInitialPrompt } = useStore()
 
   return (
     <section
@@ -126,12 +36,23 @@ const ChatBlankState = () => {
           </div>
           <p className="mt-4 text-base font-normal text-muted-foreground">Lumina AI, çoklu modellerle (Ollama, Groq, Gemini) çalışabilen güçlü bir yerel yapay zeka asistanıdır.</p>
         </motion.h1>
+        
         <motion.div
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.5, delay: 0.5 }}
-          className="flex justify-center gap-4"
+          className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-8 w-full max-w-2xl mx-auto"
         >
+          {TEMPLATES.map((tmpl, idx) => (
+            <button
+              key={idx}
+              onClick={() => setInitialPrompt(tmpl.prompt)}
+              className="flex flex-col gap-2 p-4 rounded-xl border border-primary/20 bg-primary/5 hover:bg-primary/10 transition-colors text-left"
+            >
+              <span className="font-semibold text-primary">{tmpl.title}</span>
+              <span className="text-sm text-muted-foreground line-clamp-2">{tmpl.prompt}</span>
+            </button>
+          ))}
         </motion.div>
       </div>
     </section>

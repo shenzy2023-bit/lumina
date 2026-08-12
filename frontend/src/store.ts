@@ -5,7 +5,8 @@ import {
   AgentDetails,
   SessionEntry,
   TeamDetails,
-  type ChatMessage
+  type ChatMessage,
+  Persona
 } from '@/types/os'
 
 export interface PinnedItem {
@@ -43,6 +44,10 @@ interface Store {
   setMessages: (
     messages: ChatMessage[] | ((prevMessages: ChatMessage[]) => ChatMessage[])
   ) => void
+  messages2: ChatMessage[]
+  setMessages2: (
+    messages: ChatMessage[] | ((prevMessages: ChatMessage[]) => ChatMessage[])
+  ) => void
   chatInputRef: React.RefObject<HTMLTextAreaElement | null>
   selectedEndpoint: string
   setSelectedEndpoint: (selectedEndpoint: string) => void
@@ -62,6 +67,8 @@ interface Store {
   setTemperature: (val: number) => void
   persona: string
   setPersona: (val: string) => void
+  personas: Persona[]
+  setPersonas: (personas: Persona[]) => void
   isAgentMode: boolean
   setIsAgentMode: (val: boolean) => void
   mode: 'agent' | 'team'
@@ -106,6 +113,10 @@ interface Store {
   setCouncilMembers: (val: CouncilMemberConfig[]) => void
   judgeModel: string | null
   setJudgeModel: (val: string | null) => void
+  initialPrompt: string
+  setInitialPrompt: (val: string) => void
+  activeWorkspace: string
+  setActiveWorkspace: (val: string) => void
 }
 
 export const useStore = create<Store>()(
@@ -113,6 +124,10 @@ export const useStore = create<Store>()(
     (set) => ({
       hydrated: false,
       setHydrated: () => set({ hydrated: true }),
+      activeWorkspace: 'default',
+      setActiveWorkspace: (val) => set(() => ({ activeWorkspace: val })),
+      initialPrompt: '',
+      setInitialPrompt: (val) => set(() => ({ initialPrompt: val })),
       streamingErrorMessage: '',
       setStreamingErrorMessage: (streamingErrorMessage) =>
         set(() => ({ streamingErrorMessage })),
@@ -131,6 +146,12 @@ export const useStore = create<Store>()(
         set((state) => ({
           messages:
             typeof messages === 'function' ? messages(state.messages) : messages
+        })),
+      messages2: [],
+      setMessages2: (messages2) =>
+        set((state) => ({
+          messages2:
+            typeof messages2 === 'function' ? messages2(state.messages2) : messages2
         })),
       chatInputRef: { current: null },
       selectedEndpoint: '',
@@ -152,6 +173,8 @@ export const useStore = create<Store>()(
       setTemperature: (val) => set(() => ({ temperature: val })),
       persona: 'default',
       setPersona: (val) => set(() => ({ persona: val })),
+      personas: [],
+      setPersonas: (personas) => set(() => ({ personas })),
       isAgentMode: false,
       setIsAgentMode: (val) => set(() => ({ isAgentMode: val })),
       mode: 'agent',

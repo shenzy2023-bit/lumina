@@ -249,22 +249,56 @@ export function EntitySelector({ isSecond = false }: { isSecond?: boolean }) {
             {filteredEntities.length === 0 && (
               <div className="p-4 text-center text-[12px] text-[#858585]">Sonuç bulunamadı</div>
             )}
-            {filteredEntities.map((entity, index) => (
-              <div
-                key={`${entity.id}-${index}`}
-                onClick={() => handleOnValueChange(entity.id)}
-                className={cn(
-                  "mx-1 flex cursor-pointer items-center justify-between rounded-[4px] px-2.5 py-1.5 text-[13px] font-medium transition-colors hover:bg-[#2a2d2e] hover:text-[#e1e1e1]",
-                  currentValue === entity.id ? "bg-[#37373d] text-white" : "text-[#cccccc]"
-                )}
-              >
-                <div className="flex items-center gap-2.5 overflow-hidden">
-                  <Icon type={'user'} size="xs" />
-                  <span className="truncate">{formatModelName(entity.name ?? entity.id)}</span>
+            {(() => {
+              if (mode === 'team' || filteredEntities.length === 0) {
+                return filteredEntities.map((entity, index) => (
+                  <div
+                    key={`${entity.id}-${index}`}
+                    onClick={() => handleOnValueChange(entity.id)}
+                    className={cn(
+                      "mx-1 flex cursor-pointer items-center justify-between rounded-[4px] px-2.5 py-1.5 text-[13px] font-medium transition-colors hover:bg-[#2a2d2e] hover:text-[#e1e1e1]",
+                      currentValue === entity.id ? "bg-[#37373d] text-white" : "text-[#cccccc]"
+                    )}
+                  >
+                    <div className="flex items-center gap-2.5 overflow-hidden">
+                      <Icon type={'user'} size="xs" />
+                      <span className="truncate">{formatModelName(entity.name ?? entity.id)}</span>
+                    </div>
+                    {currentValue === entity.id && <Check className="h-4 w-4 shrink-0 text-[#007acc]" />}
+                  </div>
+                ))
+              }
+              
+              const grouped: Record<string, typeof filteredEntities> = {}
+              filteredEntities.forEach(e => {
+                const entityObj = (e as unknown) as Record<string, unknown>
+                const model = entityObj.model as Record<string, unknown> | undefined
+                const provider = (model?.provider as string) || 'Other'
+                if (!grouped[provider]) grouped[provider] = []
+                grouped[provider].push(e)
+              })
+              
+              return Object.entries(grouped).map(([provider, entities]) => (
+                <div key={provider} className="mb-1">
+                  <div className="px-3 py-1 text-[10px] font-bold text-[#858585] uppercase tracking-wider">{provider}</div>
+                  {entities.map((entity, index) => (
+                    <div
+                      key={`${entity.id}-${index}`}
+                      onClick={() => handleOnValueChange(entity.id)}
+                      className={cn(
+                        "mx-1 flex cursor-pointer items-center justify-between rounded-[4px] px-2.5 py-1.5 text-[13px] font-medium transition-colors hover:bg-[#2a2d2e] hover:text-[#e1e1e1]",
+                        currentValue === entity.id ? "bg-[#37373d] text-white" : "text-[#cccccc]"
+                      )}
+                    >
+                      <div className="flex items-center gap-2.5 overflow-hidden pl-2">
+                        <span className="truncate">{formatModelName(entity.name ?? entity.id)}</span>
+                      </div>
+                      {currentValue === entity.id && <Check className="h-4 w-4 shrink-0 text-[#007acc]" />}
+                    </div>
+                  ))}
                 </div>
-                {currentValue === entity.id && <Check className="h-4 w-4 shrink-0 text-[#007acc]" />}
-              </div>
-            ))}
+              ))
+            })()}
           </div>
         </>
       )}

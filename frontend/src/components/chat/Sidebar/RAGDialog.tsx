@@ -26,13 +26,23 @@ export default function RAGDialog() {
   const [docs, setDocs] = useState<Document[]>([])
   const [uploading, setUploading] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
-  const { isRag, setIsRag } = useStore()
+  const { isRag, setIsRag, activeWorkspace, authToken } = useStore()
   const { user } = useAuth()
   const userId = user?.id || 'default_user'
 
+  const getHeaders = () => {
+    const headers: Record<string, string> = {
+      'X-Workspace-ID': activeWorkspace || 'default'
+    }
+    if (authToken) headers['Authorization'] = `Bearer ${authToken}`
+    return headers
+  }
+
   const fetchDocs = async () => {
     try {
-      const res = await fetch(`/api/rag/documents?user_id=${encodeURIComponent(userId)}`)
+      const res = await fetch(`/api/rag/documents?user_id=${encodeURIComponent(userId)}`, {
+        headers: getHeaders()
+      })
       const data = await res.json()
       setDocs(data.documents || [])
     } catch {
@@ -42,7 +52,7 @@ export default function RAGDialog() {
 
   useEffect(() => {
     if (open) fetchDocs()
-  }, [open, userId])
+  }, [open, userId, activeWorkspace])
 
   const handleUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
@@ -67,6 +77,7 @@ export default function RAGDialog() {
 
       const res = await fetch('/api/rag/upload', {
         method: 'POST',
+        headers: getHeaders(),
         body: formData
       })
       const data = await res.json()
@@ -84,7 +95,10 @@ export default function RAGDialog() {
 
   const handleDelete = async (docId: string, filename: string) => {
     try {
-      const res = await fetch(`/api/rag/documents/${docId}?user_id=${encodeURIComponent(userId)}`, { method: 'DELETE' })
+      const res = await fetch(`/api/rag/documents/${docId}?user_id=${encodeURIComponent(userId)}`, { 
+        method: 'DELETE',
+        headers: getHeaders()
+      })
       if (!res.ok) throw new Error('Silme başarısız')
       toast.success(`"${filename}" silindi.`)
       setDocs(prev => prev.filter(d => d.doc_id !== docId))
