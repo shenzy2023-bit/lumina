@@ -241,31 +241,7 @@ export default function VoiceControls({ onTranscript, textToSpeak, isStreaming, 
         )}
       </button>
 
-      {/* Continuous Voice Mode toggle */}
-      <button
-        onClick={() => {
-          if (!isContinuousVoice) {
-            setIsContinuousVoice(true)
-            setIsTTSEnabled(true)
-            startRecording()
-            toast.success('Sesli Konuşma Modu (Continuous) açıldı.')
-          } else {
-            setIsContinuousVoice(false)
-            stopRecording()
-            stopSpeaking()
-            toast.success('Sesli Konuşma Modu (Continuous) kapatıldı.')
-          }
-        }}
-        className={`rounded-xl p-2.5 transition-all duration-200 ${
-          isContinuousVoice
-            ? 'bg-blue-500 text-white shadow-lg shadow-blue-500/30 animate-pulse'
-            : 'text-muted-foreground hover:bg-accent/50 hover:text-primary'
-        }`}
-        title={isContinuousVoice ? 'Sürekli konuşmayı kapat' : 'Sürekli konuşmayı başlat (Hands-free)'}
-        disabled={isTTSLoading}
-      >
-        {isContinuousVoice ? <PhoneOff size={16} /> : <Phone size={16} />}
-      </button>
+
     </div>
   )
 }
