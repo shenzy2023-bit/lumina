@@ -78,15 +78,15 @@
   }
 
   .lumina-surface {
-    @apply bg-surface/80 border border-white/[0.08];
+    @apply border border-white/[0.08] bg-surface/80;
   }
 
   .lumina-card {
-    @apply bg-surface/75 rounded-2xl border border-white/[0.09] shadow-lg shadow-black/10;
+    @apply rounded-2xl border border-white/[0.09] bg-surface/75 shadow-lg shadow-black/10;
   }
 
   .lumina-card-interactive {
-    @apply hover:bg-surface-raised/75 transition-[border-color,background-color,transform,box-shadow] duration-200 hover:-translate-y-0.5 hover:border-white/[0.16] hover:shadow-xl hover:shadow-black/20;
+    @apply transition-[border-color,background-color,transform,box-shadow] duration-200 hover:-translate-y-0.5 hover:border-white/[0.16] hover:bg-surface-raised/75 hover:shadow-xl hover:shadow-black/20;
   }
 
   .lumina-label {
@@ -162,6 +162,20 @@
   body {
     min-height: 100%;
     overscroll-behavior-y: none;
+  }
+}
+
+.thinking-sweep {
+  animation: thinking-sweep 2.4s ease-in-out infinite;
+}
+
+@keyframes thinking-sweep {
+  0% {
+    transform: translateX(-140%);
+  }
+  55%,
+  100% {
+    transform: translateX(420%);
   }
 }
 
