@@ -284,15 +284,11 @@ def _session_identity(http_request: Request) -> tuple[str, str]:
     authorization = http_request.headers.get("authorization", "")
     token = authorization.removeprefix("Bearer ").strip() if authorization.startswith("Bearer ") else ""
     user_id = session_manager.user_id_from_token(token)
-    workspace_id = http_request.headers.get("x-workspace-id", "").strip()
-    
     if not user_id:
         return f"guest_{uuid.uuid4().hex[:8]}", ""
-        
-    # Zero-migration workspace isolation
-    if workspace_id and workspace_id != "default":
-        user_id = f"{user_id}::{workspace_id}"
-        
+
+    # Supabase sessions.user_id is a UUID. Keep the verified identity unchanged
+    # so session inserts and RLS policies remain compatible with the existing schema.
     return user_id, token
 
 def _build_system_prompt_injections(request: ChatRequest, dict_messages: list) -> None:

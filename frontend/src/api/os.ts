@@ -3,27 +3,15 @@ import { supabase } from '@/lib/supabase'
 const authHeaders = async (token?: string | null) => {
   const session = token ? null : (await supabase.auth.getSession()).data.session
   const accessToken = token || session?.access_token
-  
-  let workspaceId = 'default'
-  try {
-    const storeStr = localStorage.getItem('endpoint-storage')
-    if (storeStr) {
-      const store = JSON.parse(storeStr)
-      if (store.state && store.state.activeWorkspace) {
-        workspaceId = store.state.activeWorkspace
-      }
-    }
-  } catch {}
 
   return {
     'Content-Type': 'application/json',
-    'X-Workspace-ID': workspaceId,
     ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {})
   }
 }
 
-// NOTE: agentOSUrl, dbId, and token params are kept for API compatibility
-// but the backend now uses local SQLite — they are not sent in headers.
+// NOTE: agentOSUrl and dbId are kept for API compatibility.
+// Authentication is carried by the Supabase access token header.
 
 export const getSessionAPI = async (
   sessionId: string,
@@ -93,7 +81,10 @@ export const branchSessionAPI = async (
   msgIndex: number,
   token?: string | null
 ) => {
-  const url = new URL(`/api/sessions/${sessionId}/branch`, window.location.origin)
+  const url = new URL(
+    `/api/sessions/${sessionId}/branch`,
+    window.location.origin
+  )
   const res = await fetch(url.toString(), {
     method: 'POST',
     headers: await authHeaders(token),
@@ -107,7 +98,10 @@ export const shareSessionAPI = async (
   sessionId: string,
   token?: string | null
 ) => {
-  const url = new URL(`/api/sessions/${sessionId}/share`, window.location.origin)
+  const url = new URL(
+    `/api/sessions/${sessionId}/share`,
+    window.location.origin
+  )
   const res = await fetch(url.toString(), {
     method: 'POST',
     headers: await authHeaders(token)
@@ -116,10 +110,11 @@ export const shareSessionAPI = async (
   return res.json()
 }
 
-export const getSharedSessionAPI = async (
-  publicId: string
-) => {
-  const url = new URL(`/api/sessions/shared/${publicId}`, window.location.origin)
+export const getSharedSessionAPI = async (publicId: string) => {
+  const url = new URL(
+    `/api/sessions/shared/${publicId}`,
+    window.location.origin
+  )
   const res = await fetch(url.toString(), {
     method: 'GET'
   })
