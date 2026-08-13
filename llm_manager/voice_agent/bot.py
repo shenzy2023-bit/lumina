@@ -79,6 +79,10 @@ async def main(room_name: str, session_id: str):
     async def on_participant_joined(transport, participant):
         print(f"Participant joined: {participant.identity}")
         transport.capture_participant_transcription(participant.identity)
+        from pipecat.frames.frames import LLMMessagesFrame
+        messages = context.get_messages()
+        messages.append({"role": "system", "content": "Kullanıcı odaya katıldı. Lütfen 'Merhaba, ben Lumina. Size nasıl yardımcı olabilirim?' diyerek söze başla."})
+        await task.queue_frames([LLMMessagesFrame(messages)])
 
     @transport.event_handler("on_participant_left")
     async def on_participant_left(transport, participant, reason):

@@ -8,8 +8,9 @@ import {
   useVoiceAssistant,
   useRoomContext,
   useConnectionState,
+  useLocalParticipant,
 } from '@livekit/components-react'
-import { ConnectionState } from 'livekit-client'
+import { ConnectionState, Track } from 'livekit-client'
 import { Mic, MicOff, PhoneOff, Loader2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { useStore } from '@/store'
@@ -82,6 +83,12 @@ function VoiceAssistantUI({ onClose, model }: { onClose: () => void, model: stri
     setIsMuted(!isMuted)
   }, [room, isMuted])
 
+  const userTrackRef = {
+    participant: room.localParticipant,
+    source: Track.Source.Microphone
+  } as any
+
+
   const endCall = useCallback(() => {
     room.disconnect()
   }, [room])
@@ -137,6 +144,28 @@ function VoiceAssistantUI({ onClose, model }: { onClose: () => void, model: stri
               <div className="flex items-center gap-2">
                 {[...Array(7)].map((_, i) => (
                   <div key={i} className="h-3 w-3 rounded-full bg-primary/30" />
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* User Visualizer */}
+        <div className="flex flex-col items-center gap-4 mt-8">
+          <p className="text-sm text-white/50">Sen</p>
+          <div className="h-8">
+            {!isMuted ? (
+              <BarVisualizer
+                state="listening"
+                trackRef={userTrackRef}
+                barCount={5}
+                options={{ minHeight: 4 }}
+                className="flex items-center gap-1 [&>div]:w-2 [&>div]:rounded-full [&>div]:bg-green-400 [&>div]:transition-all [&>div]:duration-100"
+              />
+            ) : (
+              <div className="flex items-center gap-1">
+                {[...Array(5)].map((_, i) => (
+                  <div key={i} className="h-1 w-2 rounded-full bg-white/20" />
                 ))}
               </div>
             )}

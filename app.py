@@ -923,7 +923,20 @@ def get_voice_token(request: Request):
         
     bot_script = os.path.join(os.path.dirname(__file__), "llm_manager", "voice_agent", "bot.py")
     import subprocess, sys
-    subprocess.Popen([sys.executable, bot_script, "--room", room_name, "--session", session_id])
+    
+    # Run the bot with the correct environment (picking a single API key from the pool)
+    from llm_manager.core.api_key_manager import ApiKeyManager
+    bot_env = os.environ.copy()
+    
+    openrouter_key = ApiKeyManager.get_instance().get_api_key("openrouter")
+    if openrouter_key:
+        bot_env["OPENROUTER_API_KEY"] = openrouter_key
+        
+    subprocess.Popen(
+        [sys.executable, bot_script, "--room", room_name, "--session", session_id],
+        env=bot_env
+    )
+
     
     return {"token": token, "url": os.getenv("LIVEKIT_URL")}
 
