@@ -281,6 +281,13 @@ const UserMessage = memo(({ message }: MessageProps) => {
             ))}
           </div>
         )}
+        {message.images && message.images.length > 0 && (
+          <div className="flex flex-wrap gap-2">
+            {message.images.map((img, idx) => (
+              <img key={idx} src={img.url} alt="attached" className="max-w-[300px] max-h-[300px] object-contain rounded-md border border-primary/20" />
+            ))}
+          </div>
+        )}
         {cleanContent && (
           <div className="text-md rounded-lg font-geist text-secondary">
             {cleanContent}

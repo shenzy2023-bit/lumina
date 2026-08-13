@@ -161,8 +161,114 @@ const ChatInput = () => {
     setAttachedImages((prev) => prev.filter((_, i) => i !== indexToRemove))
   }
 
+  const handlePaste = (e: React.ClipboardEvent) => {
+    const items = e.clipboardData?.items
+    if (!items) return
+
+    Array.from(items).forEach(item => {
+      if (item.type.indexOf('image/') !== -1) {
+        const file = item.getAsFile()
+        if (file) handleImageFile(file)
+      } else if (item.kind === 'file') {
+        const file = item.getAsFile()
+        if (file) handleTextFile(file)
+      }
+    })
+  }
+
+  const handleDrop = (e: React.DragEvent) => {
+    e.preventDefault()
+    e.stopPropagation()
+    const files = e.dataTransfer.files
+    if (!files || files.length === 0) return
+
+    Array.from(files).forEach(file => {
+      if (file.type.indexOf('image/') !== -1) {
+        handleImageFile(file)
+      } else {
+        handleTextFile(file)
+      }
+    })
+  }
+
+  const handleDragOver = (e: React.DragEvent) => {
+    e.preventDefault()
+    e.stopPropagation()
+  }
+
+  const handleTextFile = (file: File) => {
+    const validExtensions = ['.txt', '.md', '.json', '.js', '.ts', '.tsx', '.jsx', '.html', '.css', '.py', '.csv', '.xml', '.pdf', '.xlsx']
+    const isValidType = file.type.startsWith('text/') || file.type.includes('json') || file.type.includes('xml') || file.type === 'application/pdf' || file.type.includes('spreadsheet') || file.type.includes('excel')
+    const hasValidExt = validExtensions.some(ext => file.name.toLowerCase().endsWith(ext))
+    
+    if (!isValidType && !hasValidExt) {
+      toast.error(`${file.name}: Desteklenmeyen dosya türü.`)
+      return
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      toast.error(`${file.name}: Dosya çok büyük (Maks 2MB).`)
+      return
+    }
+
+    if (file.name.toLowerCase().endsWith('.xlsx') || file.name.toLowerCase().endsWith('.csv')) {
+      const formData = new FormData();
+      formData.append('file', file);
+      toast.promise(
+        fetch('/api/analyze/spreadsheet', {
+          method: 'POST',
+          body: formData
+        }).then(res => {
+          if (!res.ok) throw new Error('Analiz başarısız');
+          return res.json();
+        }).then(data => {
+          const content = `Tablo Analizi: \n\`\`\`json\n${JSON.stringify(data.summary, null, 2)}\n\`\`\``;
+          setAttachedFiles((prev) => [...prev, { name: file.name, content }]);
+        }),
+        {
+          loading: `${file.name} analiz ediliyor...`,
+          success: `${file.name} analizi tamamlandı.`,
+          error: `${file.name} analizi başarısız oldu.`
+        }
+      );
+      return
+    }
+
+    const reader = new FileReader()
+    reader.onload = (event) => {
+      const content = event.target?.result as string
+      setAttachedFiles((prev) => [...prev, { name: file.name, content }])
+      toast.success(`${file.name} eklendi.`)
+    }
+    reader.onerror = () => toast.error(`${file.name}: Dosya okunamadı.`)
+    
+    if (file.type === 'application/pdf' || file.name.endsWith('.pdf')) {
+      reader.readAsDataURL(file)
+    } else {
+      reader.readAsText(file)
+    }
+  }
+
+  const handleImageFile = (file: File) => {
+    if (file.size > 5 * 1024 * 1024) {
+      toast.error(`${file.name} boyutu çok büyük (Maks 5MB).`)
+      return
+    }
+    const reader = new FileReader()
+    reader.onload = (event) => {
+      const dataUrl = event.target?.result as string
+      setAttachedImages((prev) => [...prev, { name: file.name, dataUrl }])
+    }
+    reader.onerror = () => toast.error(`${file.name}: Resim okunamadı.`)
+    reader.readAsDataURL(file)
+  }
+
   return (
-    <div className="relative mx-auto mb-1 flex w-full max-w-3xl flex-col items-center justify-center font-geist">
+    <div 
+      className="relative mx-auto mb-1 flex w-full max-w-3xl flex-col items-center justify-center font-geist"
+      onPaste={handlePaste}
+      onDrop={handleDrop}
+      onDragOver={handleDragOver}
+    >
       {/* Attached Files */}
       {attachedFiles.length > 0 && (
         <div className="flex w-full flex-wrap gap-2 pb-2 pl-14 pr-14">

@@ -51,11 +51,14 @@ const useAIChatStreamHandler = () => {
       abortRef.current = new AbortController()
 
       const messageContent = input instanceof FormData ? (input.get('message') as string) : input
+      const attachedImagesStore = useStore.getState().attachedImages
+      const imagesPayload = attachedImagesStore.length > 0 ? attachedImagesStore.map(img => ({ url: img.dataUrl, revised_prompt: img.name || 'image' })) : undefined
 
       addMessage({
         role: 'user',
         content: messageContent,
-        created_at: Math.floor(Date.now() / 1000)
+        created_at: Math.floor(Date.now() / 1000),
+        images: imagesPayload
       })
 
       addMessage({
