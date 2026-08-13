@@ -10,9 +10,13 @@ import { toast } from 'sonner'
 import React from 'react'
 import { Button } from '@/components/ui/button'
 
+import VoiceRoom from './VoiceRoom'
+
 const ChatArea = () => {
   const { setIsMobileSidebarOpen, selectedEndpoint, authToken } = useStore()
   const [isSharing, setIsSharing] = React.useState(false)
+
+  const [isVoiceRoomOpen, setIsVoiceRoomOpen] = React.useState(false)
 
   const handleShare = async () => {
     if (!selectedEndpoint) return
@@ -44,18 +48,30 @@ const ChatArea = () => {
           <span className="md:hidden font-dmmono text-sm font-bold uppercase text-white">Lumina UI</span>
         </div>
         
-        {selectedEndpoint && (
-          <Button 
-            variant="outline" 
-            size="sm" 
-            className="flex items-center gap-2 text-xs text-muted-foreground hover:text-white"
-            onClick={handleShare}
-            disabled={isSharing}
+        <div className="flex items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setIsVoiceRoomOpen(true)}
+            className="flex items-center gap-2 text-xs text-muted-foreground hover:text-white border-primary/20 bg-primary/5 hover:bg-primary/10"
           >
-            <Share2 size={14} />
-            {isSharing ? 'Paylaşılıyor...' : 'Paylaş'}
+            <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>
+            Sesli Asistan
           </Button>
-        )}
+
+          {selectedEndpoint && (
+            <Button 
+              variant="outline" 
+              size="sm" 
+              className="flex items-center gap-2 text-xs text-muted-foreground hover:text-white"
+              onClick={handleShare}
+              disabled={isSharing}
+            >
+              <Share2 size={14} />
+              {isSharing ? 'Paylaşılıyor...' : 'Paylaş'}
+            </Button>
+          )}
+        </div>
       </div>
 
       <MessageArea />
@@ -64,6 +80,8 @@ const ChatArea = () => {
         <SelectionMenu />
         <ChatInput />
       </div>
+
+      {isVoiceRoomOpen && <VoiceRoom onClose={() => setIsVoiceRoomOpen(false)} />}
     </main>
   )
 }

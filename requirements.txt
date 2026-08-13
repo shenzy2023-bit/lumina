@@ -20,3 +20,6 @@ crawl4ai>=0.0.1
 groq>=0.4.0
 pydantic-settings>=2.0.0
 fastembed==0.8.0
+pipecat-ai[livekit,deepgram,cartesia,elevenlabs]>=0.0.40
+livekit-api>=0.2.0
+livekit>=0.11.0

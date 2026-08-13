@@ -1,0 +1,173 @@
+'use client'
+
+import React, { useState, useEffect, useCallback } from 'react'
+import {
+  LiveKitRoom,
+  RoomAudioRenderer,
+  BarVisualizer,
+  useVoiceAssistant,
+  useRoomContext,
+  useConnectionState,
+} from '@livekit/components-react'
+import '@livekit/components-styles'
+import { ConnectionState } from 'livekit-client'
+import { Mic, MicOff, PhoneOff, Loader2 } from 'lucide-react'
+import { toast } from 'sonner'
+import { useStore } from '@/store'
+
+interface VoiceRoomProps {
+  onClose: () => void
+}
+
+export default function VoiceRoom({ onClose }: VoiceRoomProps) {
+  const [token, setToken] = useState<string | null>(null)
+  const [url, setUrl] = useState<string | null>(null)
+  const { selectedModel } = useStore()
+
+  useEffect(() => {
+    // Fetch token when the component mounts
+    const fetchToken = async () => {
+      try {
+        const response = await fetch('/api/voice/token')
+        const data = await response.json()
+        if (data.token) {
+          setToken(data.token)
+          setUrl(data.url)
+        } else {
+          toast.error('Token alınamadı')
+          onClose()
+        }
+      } catch (error) {
+        toast.error('Bağlantı hatası')
+        onClose()
+      }
+    }
+    fetchToken()
+  }, [onClose])
+
+  if (!token || !url) {
+    return (
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-md">
+        <div className="flex flex-col items-center gap-4 text-white">
+          <Loader2 className="h-12 w-12 animate-spin text-primary" />
+          <p className="font-dmmono text-lg text-primary">Ses moduna bağlanılıyor...</p>
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <LiveKitRoom
+      serverUrl={url}
+      token={token}
+      connect={true}
+      audio={true}
+      video={false}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xl"
+      onDisconnected={onClose}
+    >
+      <RoomAudioRenderer />
+      <VoiceAssistantUI onClose={onClose} model={selectedModel || 'Bilinmiyor'} />
+    </LiveKitRoom>
+  )
+}
+
+function VoiceAssistantUI({ onClose, model }: { onClose: () => void, model: string }) {
+  const { state, audioTrack } = useVoiceAssistant()
+  const room = useRoomContext()
+  const connectionState = useConnectionState()
+  const [isMuted, setIsMuted] = useState(false)
+
+  const toggleMute = useCallback(() => {
+    room.localParticipant.setMicrophoneEnabled(isMuted)
+    setIsMuted(!isMuted)
+  }, [room, isMuted])
+
+  const endCall = useCallback(() => {
+    room.disconnect()
+  }, [room])
+
+  let statusText = 'Bağlanıyor...'
+  if (connectionState === ConnectionState.Connected) {
+    switch (state) {
+      case 'listening':
+        statusText = 'Dinliyor...'
+        break
+      case 'speaking':
+        statusText = 'Yanıtlıyor...'
+        break
+      case 'thinking':
+        statusText = 'Düşünüyor...'
+        break
+      default:
+        statusText = 'Hazır'
+    }
+  }
+
+  return (
+    <div className="flex h-full w-full flex-col items-center justify-between p-8 font-geist">
+      {/* Top Header */}
+      <div className="flex w-full justify-between">
+        <div className="rounded-full bg-white/10 px-4 py-2 text-sm text-white/80 backdrop-blur-md border border-white/10">
+          Model: <span className="font-bold text-primary">{model}</span>
+        </div>
+        <button 
+          onClick={endCall}
+          className="rounded-full bg-white/10 p-2 text-white/80 hover:bg-white/20 hover:text-white transition-all backdrop-blur-md border border-white/10"
+        >
+          <PhoneOff size={20} />
+        </button>
+      </div>
+
+      {/* Center Visualization */}
+      <div className="flex flex-col items-center justify-center gap-12">
+        <div className="relative flex h-64 w-full max-w-[400px] items-center justify-center">
+          {/* Subtle glow effect */}
+          <div className={`absolute h-48 w-48 rounded-full bg-primary/20 blur-[100px] transition-opacity duration-700 ${state === 'speaking' ? 'opacity-100' : 'opacity-30'}`} />
+          
+          <div className="z-10 flex h-32 w-full items-center justify-center">
+            {audioTrack ? (
+              <BarVisualizer
+                state={state}
+                trackRef={audioTrack}
+                barCount={7}
+                options={{ minHeight: 12 }}
+                className="flex items-center gap-2 [&>div]:w-3 [&>div]:rounded-full [&>div]:bg-primary [&>div]:transition-all [&>div]:duration-150"
+              />
+            ) : (
+              <div className="flex items-center gap-2">
+                {[...Array(7)].map((_, i) => (
+                  <div key={i} className="h-3 w-3 rounded-full bg-primary/30" />
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div className="flex flex-col items-center gap-2">
+          <p className="font-dmmono text-2xl tracking-widest text-white/90 drop-shadow-md transition-all duration-300">
+            {statusText}
+          </p>
+        </div>
+      </div>
+
+      {/* Bottom Controls */}
+      <div className="flex gap-6 pb-10">
+        <button
+          onClick={toggleMute}
+          className={`flex h-16 w-16 items-center justify-center rounded-full border border-white/10 backdrop-blur-md transition-all ${
+            isMuted ? 'bg-red-500/20 text-red-400' : 'bg-white/10 text-white hover:bg-white/20'
+          }`}
+        >
+          {isMuted ? <MicOff size={28} /> : <Mic size={28} />}
+        </button>
+        <button
+          onClick={endCall}
+          className="flex h-16 w-16 items-center justify-center rounded-full bg-red-600 text-white shadow-lg transition-all hover:bg-red-500"
+        >
+          <PhoneOff size={28} />
+        </button>
+      </div>
+    </div>
+  )
+}

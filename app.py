@@ -893,6 +893,39 @@ def rag_delete(request: Request, doc_id: str):
     if rag_manager.delete_document(doc_id, user_id=user_id):
         return {"status": "deleted", "doc_id": doc_id}
     raise HTTPException(status_code=404, detail="Doküman bulunamadı")
+# ─── Voice Agent Endpoint ───────────────────────────────────────────────────────
+
+@app.get("/api/voice/token")
+def get_voice_token(request: Request):
+    """Generate LiveKit token for user and spawn Pipecat bot."""
+    user_id, session_id = _session_identity(request)
+    room_name = f"room-{session_id}"
+    participant_name = "User"
+    
+    try:
+        from livekit import api
+    except ImportError:
+        raise HTTPException(status_code=500, detail="LiveKit SDK not installed")
+        
+    api_key = os.getenv("LIVEKIT_API_KEY")
+    api_secret = os.getenv("LIVEKIT_API_SECRET")
+    
+    if not api_key or not api_secret:
+        raise HTTPException(status_code=500, detail="LiveKit credentials missing")
+        
+    token = api.AccessToken(api_key, api_secret) \
+        .with_identity(user_id) \
+        .with_name(participant_name) \
+        .with_grants(api.VideoGrants(
+            room_join=True,
+            room=room_name,
+        )).to_jwt()
+        
+    bot_script = os.path.join(os.path.dirname(__file__), "llm_manager", "voice_agent", "bot.py")
+    import subprocess, sys
+    subprocess.Popen([sys.executable, bot_script, "--room", room_name, "--session", session_id])
+    
+    return {"token": token, "url": os.getenv("LIVEKIT_URL")}
 
 
 # ─── STT Endpoint ────────────────────────────────────────────────────────────
