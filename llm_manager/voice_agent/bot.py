@@ -29,6 +29,8 @@ async def main(room_name: str, session_id: str):
             room_name=room_name,
             participant_identity="lumina-agent",
             participant_name="Lumina",
+            audio_in_enabled=True,
+            audio_out_enabled=True,
         )
     )
 
@@ -78,7 +80,6 @@ async def main(room_name: str, session_id: str):
     @transport.event_handler("on_participant_joined")
     async def on_participant_joined(transport, participant):
         print(f"Participant joined: {participant.identity}")
-        transport.capture_participant_transcription(participant.identity)
         from pipecat.frames.frames import LLMMessagesFrame
         messages = context.get_messages()
         messages.append({"role": "system", "content": "Kullanıcı odaya katıldı. Lütfen 'Merhaba, ben Lumina. Size nasıl yardımcı olabilirim?' diyerek söze başla."})

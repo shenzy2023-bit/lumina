@@ -919,6 +919,9 @@ def get_voice_token(request: Request):
         .with_grants(api.VideoGrants(
             room_join=True,
             room=room_name,
+            can_publish=True,
+            can_subscribe=True,
+            can_publish_data=True,
         )).to_jwt()
         
     bot_script = os.path.join(os.path.dirname(__file__), "llm_manager", "voice_agent", "bot.py")
