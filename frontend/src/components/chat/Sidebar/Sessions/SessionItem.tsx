@@ -122,10 +122,10 @@ const SessionItem = ({
         <ContextMenuTrigger asChild>
           <div
             className={cn(
-              'group flex min-h-11 w-full items-center justify-between rounded-xl border px-3 py-2 transition-colors duration-200',
+              'group flex h-11 w-full items-center justify-between rounded-lg px-3 py-2 transition-colors duration-200',
               isSelected
-                ? 'cursor-default border-brand/25 bg-brand/[0.09]'
-                : 'cursor-pointer border-transparent bg-white/[0.02] hover:border-white/[0.08] hover:bg-white/[0.05]'
+                ? 'cursor-default bg-primary/10'
+                : 'cursor-pointer bg-background-secondary hover:bg-background-secondary/80'
             )}
             onClick={handleGetSession}
           >
@@ -138,14 +138,14 @@ const SessionItem = ({
                   onChange={(e) => setEditTitle(e.target.value)}
                   onKeyDown={handleRenameKey}
                   onBlur={submitRename}
-                  className="w-full bg-transparent text-sm font-medium text-white outline-none"
+                  className="w-full bg-transparent text-sm font-medium outline-none"
                   onClick={(e) => e.stopPropagation()}
                 />
               ) : (
                 <h4
                   className={cn(
-                    'truncate text-sm font-medium text-secondary',
-                    isSelected && 'text-white'
+                    'truncate text-sm font-medium',
+                    isSelected && 'text-primary'
                   )}
                 >
                   {truncateText(title, 20)}
@@ -155,7 +155,7 @@ const SessionItem = ({
             <Button
               variant="ghost"
               size="icon"
-              className="touch-target h-9 w-9 transform text-muted opacity-70 transition-all duration-200 ease-in-out hover:text-red-300 sm:opacity-0 sm:group-hover:opacity-100"
+              className="transform opacity-0 transition-all duration-200 ease-in-out group-hover:opacity-100"
               onClick={(e) => {
                 e.stopPropagation()
                 setIsDeleteModalOpen(true)
@@ -167,13 +167,13 @@ const SessionItem = ({
         </ContextMenuTrigger>
         <ContextMenuContent className="w-48">
           <ContextMenuItem onClick={() => setIsEditing(true)}>
-            <Icon type="edit" size="sm" className="mr-2" /> Yeniden adlandır
+            <Icon type="edit" size="sm" className="mr-2" /> Rename
           </ContextMenuItem>
           <ContextMenuItem
             className="text-red-600 focus:text-red-600"
             onClick={() => setIsDeleteModalOpen(true)}
           >
-            <Icon type="trash" size="sm" className="mr-2" /> Sil
+            <Icon type="trash" size="sm" className="mr-2" /> Delete
           </ContextMenuItem>
         </ContextMenuContent>
       </ContextMenu>

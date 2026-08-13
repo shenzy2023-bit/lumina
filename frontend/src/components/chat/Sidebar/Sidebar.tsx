@@ -1,5 +1,4 @@
 'use client'
-
 import { Button } from '@/components/ui/button'
 import { EntitySelector } from '@/components/chat/Sidebar/EntitySelector'
 import useChatActions from '@/hooks/useChatActions'
@@ -17,37 +16,15 @@ import { Skeleton } from '@/components/ui/skeleton'
 import GenerationSettings from './GenerationSettings'
 import PersonaDialog from './PersonaDialog'
 import Scratchpad from './Scratchpad'
-import { Pin, Server, X } from 'lucide-react'
+import { Pin, Server } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { WorkspaceSelector } from './WorkspaceSelector'
 
 const SidebarHeader = () => (
-  <div className="flex items-center gap-3 px-1">
-    <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-brand text-white shadow-lg shadow-brand/20">
-      <Icon type="agno" size="xs" />
-    </span>
-    <div className="min-w-0">
-      <span className="block truncate font-dmmono text-xs font-semibold uppercase tracking-[0.18em] text-white">
-        Lumina
-      </span>
-      <span className="mt-0.5 block text-[10px] uppercase tracking-[0.14em] text-muted">
-        AI workspace
-      </span>
-    </div>
+  <div className="flex items-center gap-2">
+    <Icon type="agno" size="xs" />
+    <span className="text-xs font-medium uppercase text-white">Lumina UI</span>
   </div>
-)
-
-const SidebarSection = ({
-  label,
-  children
-}: {
-  label: string
-  children: React.ReactNode
-}) => (
-  <section className="space-y-2" aria-label={label}>
-    <p className="lumina-label px-1">{label}</p>
-    {children}
-  </section>
 )
 
 const NewChatButton = ({
@@ -61,10 +38,10 @@ const NewChatButton = ({
     onClick={onClick}
     disabled={disabled}
     size="lg"
-    className="touch-target h-11 w-full rounded-xl bg-brand text-xs font-semibold uppercase tracking-[0.08em] text-white shadow-lg shadow-brand/20 hover:bg-brand/90"
+    className="h-9 w-full rounded-xl bg-primary text-xs font-medium text-background hover:bg-primary/80"
   >
-    <Icon type="plus-icon" size="xs" className="text-white" />
-    <span>Yeni sohbet</span>
+    <Icon type="plus-icon" size="xs" className="text-background" />
+    <span className="uppercase">New Chat</span>
   </Button>
 )
 
@@ -72,6 +49,7 @@ const Sidebar = () => {
   const [isCollapsed, setIsCollapsed] = useState(false)
   const { clearChat, focusChatInput, initialize } = useChatActions()
   const {
+    messages,
     isCompareMode,
     setIsCompareMode,
     hydrated,
@@ -82,6 +60,7 @@ const Sidebar = () => {
   const [isMounted, setIsMounted] = useState(false)
   const [isScratchpadOpen, setIsScratchpadOpen] = useState(false)
   const [, setSessionId] = useQueryState('session')
+
   const router = useRouter()
 
   useEffect(() => {
@@ -89,142 +68,128 @@ const Sidebar = () => {
     if (hydrated) initialize()
   }, [initialize, hydrated])
 
-  useEffect(() => {
-    const handleEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setIsMobileSidebarOpen(false)
-    }
-    window.addEventListener('keydown', handleEscape)
-    return () => window.removeEventListener('keydown', handleEscape)
-  }, [setIsMobileSidebarOpen])
-
   const handleNewChat = () => {
     clearChat()
     setSessionId(null)
-    setIsMobileSidebarOpen(false)
     focusChatInput()
   }
 
   return (
     <>
+      {/* Mobile Backdrop overlay */}
       {isMobileSidebarOpen && (
-        <button
-          type="button"
-          aria-label="Menüyü kapat"
-          className="fixed inset-0 z-40 cursor-default bg-black/65 backdrop-blur-sm md:hidden"
+        <div
+          className="fixed inset-0 z-40 bg-black/50 md:hidden"
           onClick={() => setIsMobileSidebarOpen(false)}
         />
       )}
 
       <motion.aside
-        className={`safe-area-x fixed inset-y-0 left-0 z-50 flex h-[100dvh] max-w-[92vw] shrink-0 grow-0 flex-col overflow-hidden border-r border-white/[0.08] bg-background/95 px-3 py-4 font-dmmono shadow-2xl shadow-black/40 backdrop-blur-xl transition-transform duration-300 md:relative md:max-w-none md:translate-x-0 ${
+        className={`fixed inset-y-0 left-0 z-50 flex h-screen shrink-0 grow-0 flex-col overflow-hidden bg-background/95 px-2 py-3 font-dmmono shadow-2xl backdrop-blur-md transition-transform duration-300 md:relative md:translate-x-0 ${
           isMobileSidebarOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
-        initial={{ width: '18rem' }}
-        animate={{ width: isCollapsed ? '3.5rem' : '18rem' }}
+        initial={{ width: '16rem' }}
+        animate={{ width: isCollapsed ? '2.5rem' : '16rem' }}
         transition={{ type: 'spring', stiffness: 300, damping: 30 }}
-        aria-label="Ana menü"
       >
-        <button
+        <motion.button
+          onClick={() => setIsCollapsed(!isCollapsed)}
+          className="absolute right-2 top-2 z-10 p-1"
+          aria-label={isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
           type="button"
-          onClick={() => setIsMobileSidebarOpen(false)}
-          className="touch-target absolute right-2 top-3 z-10 flex items-center justify-center rounded-xl text-muted transition-colors hover:bg-white/[0.08] hover:text-white md:hidden"
-          aria-label="Menüyü kapat"
-        >
-          <X className="h-4 w-4" />
-        </button>
-        <button
-          type="button"
-          onClick={() => setIsCollapsed((value) => !value)}
-          className="touch-target absolute right-2 top-3 z-10 hidden items-center justify-center rounded-xl text-muted transition-colors hover:bg-white/[0.08] hover:text-white md:flex"
-          aria-label={isCollapsed ? 'Menüyü genişlet' : 'Menüyü daralt'}
+          whileTap={{ scale: 0.95 }}
         >
           <Icon
             type="sheet"
             size="xs"
-            className={isCollapsed ? 'rotate-180' : ''}
+            className={`transform ${isCollapsed ? 'rotate-180' : 'rotate-0'}`}
           />
-        </button>
-
+        </motion.button>
         <motion.div
-          className="flex h-full w-full flex-col gap-5 overflow-hidden pb-2 md:w-[16.5rem]"
+          className="flex h-full w-60 flex-col space-y-5 pb-4"
           initial={{ opacity: 0, x: -20 }}
           animate={{ opacity: isCollapsed ? 0 : 1, x: isCollapsed ? -20 : 0 }}
-          transition={{ duration: 0.25, ease: 'easeOut' }}
-          style={{ pointerEvents: isCollapsed ? 'none' : 'auto' }}
+          transition={{ duration: 0.3, ease: 'easeInOut' }}
+          style={{
+            pointerEvents: isCollapsed ? 'none' : 'auto'
+          }}
         >
-          <div className="pr-10">
-            <SidebarHeader />
-          </div>
-
-          <div className="space-y-3">
-            <NewChatButton
-              disabled={isEndpointLoading}
-              onClick={handleNewChat}
-            />
-            <WorkspaceSelector />
-          </div>
-
+          <SidebarHeader />
+          <NewChatButton
+            disabled={messages.length === 0}
+            onClick={handleNewChat}
+          />
+          <WorkspaceSelector />
+          <Button
+            onClick={() => setIsScratchpadOpen(!isScratchpadOpen)}
+            size="lg"
+            variant="outline"
+            className="h-9 w-full rounded-xl border-primary/20 bg-accent text-xs font-medium text-primary hover:bg-accent/80"
+          >
+            <Pin size={14} className="mr-2 text-primary" />
+            <span className="uppercase">Not Defteri</span>
+          </Button>
           {isMounted && (
-            <div className="scrollbar-none flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto pr-1">
-              <SidebarSection label="Model ve mod">
+            <>
+              <motion.div
+                className="flex w-full flex-col items-start gap-2"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                transition={{ duration: 0.5, ease: 'easeInOut' }}
+              >
+                <div className="text-xs font-medium uppercase text-primary">
+                  Model Selector
+                </div>
                 {isEndpointLoading ? (
-                  <Skeleton className="h-11 w-full rounded-xl" />
+                  <div className="flex w-full flex-col gap-2">
+                    <Skeleton className="h-9 w-full rounded-xl" />
+                  </div>
                 ) : (
                   <>
                     <EntitySelector />
-                    <label className="flex min-h-11 items-center justify-between gap-3 rounded-xl border border-white/[0.08] bg-white/[0.025] px-3 text-xs font-medium text-secondary transition-colors hover:border-brand/25 hover:bg-brand/[0.06]">
-                      <span>Karşılaştırma modu</span>
+                    <div className="mt-2 flex w-full items-center justify-between rounded-xl border border-primary/10 bg-accent/50 p-2">
+                      <label
+                        htmlFor="compare-mode"
+                        className="text-muted-foreground cursor-pointer text-xs font-medium uppercase"
+                      >
+                        Compare Mode
+                      </label>
                       <input
                         id="compare-mode"
                         type="checkbox"
-                        className="h-4 w-4 cursor-pointer rounded border-white/30 bg-background text-brand accent-brand focus:ring-2 focus:ring-brand/30"
+                        className="h-4 w-4 cursor-pointer rounded border-primary/50 text-primary focus:ring-primary"
                         checked={isCompareMode}
                         onChange={(e) => setIsCompareMode(e.target.checked)}
                       />
-                    </label>
-                    {isCompareMode && <EntitySelector isSecond />}
+                    </div>
+                    {isCompareMode && (
+                      <div className="mt-2 w-full">
+                        <EntitySelector isSecond />
+                      </div>
+                    )}
                   </>
                 )}
-              </SidebarSection>
+              </motion.div>
+              <Sessions />
 
-              <SidebarSection label="Oturumlar">
-                <Sessions />
-              </SidebarSection>
-
-              <SidebarSection label="Araçlar ve ayarlar">
-                <div className="space-y-1">
-                  <Button
-                    onClick={() => setIsScratchpadOpen((value) => !value)}
-                    variant="outline"
-                    className="touch-target h-11 w-full justify-start rounded-xl border-white/[0.1] bg-white/[0.025] text-xs font-medium text-secondary hover:border-brand/30 hover:bg-brand/[0.08] hover:text-white"
-                  >
-                    <Pin className="mr-2 h-4 w-4 text-brand" />
-                    Not defteri
-                  </Button>
-                  <SystemMonitor />
-                  <RAGDialog />
-                  <GenerationSettings />
-                  <PersonaDialog />
-                  <PluginsDialog />
-                  <SettingsDialog />
-                </div>
-              </SidebarSection>
-            </div>
+              <div className="mt-auto flex flex-col gap-2 pt-4">
+                <SystemMonitor />
+                <RAGDialog />
+                <GenerationSettings />
+                <PersonaDialog />
+                <PluginsDialog />
+                <SettingsDialog />
+                <Button
+                  onClick={() => router.push('/admin')}
+                  variant="ghost"
+                  className="text-muted-foreground w-full justify-start text-xs font-medium uppercase transition-colors hover:bg-accent hover:text-primary"
+                >
+                  <Server size={14} className="mr-2" />
+                  Admin Panel
+                </Button>
+              </div>
+            </>
           )}
-
-          <div className="border-t border-white/[0.08] pt-3">
-            <Button
-              onClick={() => {
-                setIsMobileSidebarOpen(false)
-                router.push('/admin')
-              }}
-              variant="ghost"
-              className="touch-target h-11 w-full justify-start rounded-xl text-xs font-medium text-muted hover:bg-brand/[0.08] hover:text-brand"
-            >
-              <Server className="mr-2 h-4 w-4" />
-              Yönetim merkezi
-            </Button>
-          </div>
         </motion.div>
       </motion.aside>
       <Scratchpad

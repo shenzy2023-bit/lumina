@@ -1,5 +1,6 @@
 'use client'
-/* eslint-disable @next/next/no-img-element -- Local data URLs are used for immediate attachment previews. */
+
+/* eslint-disable @next/next/no-img-element -- Yerel data URL önizlemeleri Next Image tarafından optimize edilemez. */
 import React, { useState } from 'react'
 import { toast } from 'sonner'
 import { TextArea } from '@/components/ui/textarea'
@@ -395,7 +396,7 @@ const ChatInput = () => {
               />
               <button
                 onClick={() => removeImage(idx)}
-                className="touch-target absolute right-1 top-1 flex h-7 w-7 items-center justify-center rounded-full bg-background/90 text-muted hover:text-red-300"
+                className="absolute right-0.5 top-0.5 rounded-full bg-background/80 p-0.5 hover:text-red-400"
               >
                 <Icon type="x" size="xs" />
               </button>
@@ -404,7 +405,7 @@ const ChatInput = () => {
         </div>
       )}
 
-      <div className="lumina-card flex w-full items-end justify-center gap-x-2 p-2 sm:p-2.5">
+      <div className="flex w-full items-end justify-center gap-x-2">
         <input
           type="file"
           ref={fileInputRef}
@@ -423,7 +424,7 @@ const ChatInput = () => {
 
         <div className="flex w-full flex-col gap-2">
           {/* Plugin Toggles */}
-          <div className="flex w-full flex-wrap gap-1.5 px-1">
+          <div className="flex w-full flex-wrap gap-2 px-4">
             {[
               {
                 key: 'fast',
@@ -466,10 +467,10 @@ const ChatInput = () => {
                 variant="ghost"
                 size="sm"
                 onClick={toggle}
-                className={`touch-target min-h-9 rounded-full px-3 py-1 text-xs font-medium transition-colors ${
+                className={`rounded-full px-3 py-1 text-xs font-medium transition-colors ${
                   state
-                    ? 'bg-brand text-white shadow-sm shadow-brand/20'
-                    : 'bg-white/[0.05] text-secondary hover:bg-brand/[0.1] hover:text-white'
+                    ? 'bg-primary text-primaryAccent'
+                    : 'text-muted-foreground bg-accent hover:bg-accent/80 hover:text-primary'
                 }`}
               >
                 <Icon type={icon as IconType} size="xxs" className="mr-1.5" />
@@ -484,7 +485,7 @@ const ChatInput = () => {
                 onClick={() => fileInputRef.current?.click()}
                 size="icon"
                 variant="ghost"
-                className="touch-target rounded-xl text-muted hover:bg-brand/[0.1] hover:text-brand"
+                className="text-muted-foreground rounded-xl p-2 transition-colors hover:bg-accent/50 hover:text-primary"
               >
                 <Icon type="paperclip" size="sm" />
               </Button>
@@ -492,14 +493,14 @@ const ChatInput = () => {
                 onClick={() => imageInputRef.current?.click()}
                 size="icon"
                 variant="ghost"
-                className="touch-target rounded-xl text-muted hover:bg-brand/[0.1] hover:text-brand"
+                className="text-muted-foreground rounded-xl p-2 transition-colors hover:bg-accent/50 hover:text-primary"
               >
                 <Icon type="image" size="sm" />
               </Button>
             </div>
 
             <TextArea
-              placeholder="Nasıl yardımcı olabilirim?"
+              placeholder="Ask anything…"
               value={inputMessage}
               onChange={(e) => setInputMessage(e.target.value)}
               onKeyDown={(e) => {
@@ -514,7 +515,7 @@ const ChatInput = () => {
                 }
               }}
               onPaste={handlePaste}
-              className="min-h-11 w-full rounded-2xl border-white/[0.1] bg-background/70 px-4 text-base text-white shadow-inner shadow-black/10 focus:border-brand/60 focus:ring-2 focus:ring-brand/20"
+              className="w-full border border-accent bg-primaryAccent px-4 text-base text-primary focus:border-accent"
               disabled={isStreaming}
               ref={chatInputRef}
             />
@@ -536,7 +537,7 @@ const ChatInput = () => {
                   onClick={cancelStream}
                   size="icon"
                   variant="outline"
-                  className="touch-target h-11 w-11 rounded-xl border-red-400/40 p-0 text-red-300 hover:bg-red-400/10"
+                  className="rounded-xl border-red-500/50 p-5 text-red-400 hover:bg-red-500/10"
                   title="Yanıtı durdur"
                 >
                   <Icon type="x" />
@@ -551,7 +552,7 @@ const ChatInput = () => {
                     isStreaming
                   }
                   size="icon"
-                  className="touch-target h-11 w-11 rounded-xl bg-brand p-0 text-white shadow-lg shadow-brand/20 hover:bg-brand/90"
+                  className="rounded-xl bg-primary p-5 text-primaryAccent"
                 >
                   <Icon type="send" color="primaryAccent" />
                 </Button>

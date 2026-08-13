@@ -125,9 +125,9 @@ export function EntitySelector({ isSecond = false }: { isSecond?: boolean }) {
         id: 'smart',
         title: 'Akıllı & Derin',
         desc: 'Karmaşık mantık ve analiz',
-        icon: <Brain className="h-4 w-4 text-brand" />,
-        bg: 'bg-brand/10',
-        border: 'border-brand/20'
+        icon: <Brain className="h-4 w-4 text-purple-500" />,
+        bg: 'bg-purple-500/10',
+        border: 'border-purple-500/20'
       },
       {
         id: 'balanced',
@@ -238,17 +238,19 @@ export function EntitySelector({ isSecond = false }: { isSecond?: boolean }) {
   const dropdownMenu = (
     <div
       id="portal-dropdown"
-      className="bg-surface/98 fixed z-[9999] flex w-[min(350px,calc(100vw-1.5rem))] flex-col overflow-hidden rounded-2xl border border-white/[0.12] shadow-2xl shadow-black/40 backdrop-blur-xl transition-all duration-200"
+      className="fixed z-[9999] flex w-[350px] flex-col overflow-hidden rounded-xl border border-[#2d2d30] bg-[#1e1e1e]/95 shadow-2xl backdrop-blur-xl transition-all duration-300"
       style={{
         top: coords.top,
         left: coords.left,
-        fontFamily: 'var(--font-geist-sans)',
-        letterSpacing: '-0.1px'
+        fontFamily: "'Inter', -apple-system, BlinkMacSystemFont, sans-serif",
+        letterSpacing: '-0.2px'
       }}
     >
       {!showAll && mode !== 'team' && smartDefaults.length > 0 ? (
         <div className="flex flex-col gap-1.5 p-2">
-          <div className="lumina-label px-2 pb-1 pt-2">Önerilen Modeller</div>
+          <div className="px-2 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-wider text-[#858585]">
+            Önerilen Modeller
+          </div>
           {smartDefaults.map(({ entity, category }, index) => {
             if (!entity) return null
             const isSelected = currentValue === entity.id
@@ -259,8 +261,8 @@ export function EntitySelector({ isSecond = false }: { isSecond?: boolean }) {
                 className={cn(
                   'group relative flex cursor-pointer items-start gap-3 rounded-lg border p-3 transition-all duration-200',
                   isSelected
-                    ? `bg-white/[0.06] ${category?.border} shadow-lg shadow-black/10`
-                    : 'border-transparent hover:border-white/[0.1] hover:bg-white/[0.045]'
+                    ? `bg-[#2a2d2e] ${category?.border} shadow-[0_0_10px_rgba(0,0,0,0.1)]`
+                    : 'border-transparent hover:border-[#3c3c3c] hover:bg-[#252526]'
                 )}
               >
                 {category && (
@@ -280,7 +282,7 @@ export function EntitySelector({ isSecond = false }: { isSecond?: boolean }) {
                         'text-[13px] font-semibold',
                         isSelected
                           ? 'text-white'
-                          : 'text-secondary group-hover:text-white'
+                          : 'text-[#e1e1e1] group-hover:text-white'
                       )}
                     >
                       {category?.title ||
@@ -288,16 +290,16 @@ export function EntitySelector({ isSecond = false }: { isSecond?: boolean }) {
                     </span>
                   </div>
                   {category && (
-                    <span className="mt-0.5 text-[11px] text-muted">
+                    <span className="mt-0.5 text-[11px] text-[#858585]">
                       {category.desc}
                     </span>
                   )}
-                  <span className="text-subtle mt-0.5 truncate text-[10px]">
+                  <span className="mt-0.5 truncate text-[10px] text-[#5c5c5c]">
                     ({formatModelName(entity.name ?? entity.id)})
                   </span>
                 </div>
                 {isSelected && (
-                  <Check className="absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-brand" />
+                  <Check className="absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#007acc]" />
                 )}
               </div>
             )
@@ -309,7 +311,7 @@ export function EntitySelector({ isSecond = false }: { isSecond?: boolean }) {
                 e.stopPropagation()
                 setShowAll(true)
               }}
-              className="flex w-full items-center justify-between rounded-xl border border-white/[0.1] bg-white/[0.04] px-3 py-2.5 text-[12px] font-medium text-secondary transition-colors hover:border-brand/30 hover:bg-brand/[0.08] hover:text-white"
+              className="flex w-full items-center justify-between rounded-lg border border-[#3c3c3c] bg-[#252526] px-3 py-2.5 text-[12px] font-medium text-[#cccccc] transition-colors hover:bg-[#2a2d2e] hover:text-white"
             >
               <span>Tüm Modelleri Gör</span>
               <ChevronRight className="h-4 w-4 opacity-70" />
@@ -318,8 +320,8 @@ export function EntitySelector({ isSecond = false }: { isSecond?: boolean }) {
         </div>
       ) : (
         <>
-          <div className="bg-surface relative flex items-center border-b border-white/[0.08] px-2.5 py-2">
-            <Search className="pointer-events-none absolute left-[18px] h-4 w-4 text-muted" />
+          <div className="relative flex items-center border-b border-[#2d2d30] bg-[#1e1e1e] px-2.5 py-2">
+            <Search className="pointer-events-none absolute left-[18px] h-4 w-4 text-[#858585]" />
             <input
               type="text"
               placeholder={
@@ -328,7 +330,7 @@ export function EntitySelector({ isSecond = false }: { isSecond?: boolean }) {
               autoComplete="off"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="h-10 w-full rounded-xl border border-white/[0.1] bg-background/80 py-2 pl-9 pr-3 text-[13px] text-white outline-none transition-all duration-200 placeholder:text-muted focus:border-brand/60 focus:bg-background focus:ring-2 focus:ring-brand/20"
+              className="w-full rounded-[6px] border border-[#3c3c3c] bg-[#252526] py-[7px] pl-[32px] pr-[10px] text-[13px] text-[#e1e1e1] outline-none transition-all duration-200 placeholder:text-[#767676] focus:border-[#007acc] focus:bg-[#2a2a2d] focus:shadow-[0_0_0_2px_rgba(0,122,204,0.25)]"
             />
           </div>
 
@@ -337,7 +339,7 @@ export function EntitySelector({ isSecond = false }: { isSecond?: boolean }) {
             className="flex max-h-[50vh] flex-col overflow-y-auto py-1"
           >
             {filteredEntities.length === 0 && (
-              <div className="p-5 text-center text-[12px] text-muted">
+              <div className="p-4 text-center text-[12px] text-[#858585]">
                 Sonuç bulunamadı
               </div>
             )}
@@ -348,10 +350,10 @@ export function EntitySelector({ isSecond = false }: { isSecond?: boolean }) {
                     key={`${entity.id}-${index}`}
                     onClick={() => handleOnValueChange(entity.id)}
                     className={cn(
-                      'mx-1 flex min-h-10 cursor-pointer items-center justify-between rounded-lg px-2.5 py-2 text-[13px] font-medium transition-colors hover:bg-white/[0.06] hover:text-white',
+                      'mx-1 flex cursor-pointer items-center justify-between rounded-[4px] px-2.5 py-1.5 text-[13px] font-medium transition-colors hover:bg-[#2a2d2e] hover:text-[#e1e1e1]',
                       currentValue === entity.id
-                        ? 'bg-brand/[0.12] text-white'
-                        : 'text-secondary'
+                        ? 'bg-[#37373d] text-white'
+                        : 'text-[#cccccc]'
                     )}
                   >
                     <div className="flex items-center gap-2.5 overflow-hidden">
@@ -361,7 +363,7 @@ export function EntitySelector({ isSecond = false }: { isSecond?: boolean }) {
                       </span>
                     </div>
                     {currentValue === entity.id && (
-                      <Check className="h-4 w-4 shrink-0 text-brand" />
+                      <Check className="h-4 w-4 shrink-0 text-[#007acc]" />
                     )}
                   </div>
                 ))
@@ -380,16 +382,18 @@ export function EntitySelector({ isSecond = false }: { isSecond?: boolean }) {
 
               return Object.entries(grouped).map(([provider, entities]) => (
                 <div key={provider} className="mb-1">
-                  <div className="lumina-label px-3 py-1">{provider}</div>
+                  <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-[#858585]">
+                    {provider}
+                  </div>
                   {entities.map((entity, index) => (
                     <div
                       key={`${entity.id}-${index}`}
                       onClick={() => handleOnValueChange(entity.id)}
                       className={cn(
-                        'mx-1 flex min-h-10 cursor-pointer items-center justify-between rounded-lg px-2.5 py-2 text-[13px] font-medium transition-colors hover:bg-white/[0.06] hover:text-white',
+                        'mx-1 flex cursor-pointer items-center justify-between rounded-[4px] px-2.5 py-1.5 text-[13px] font-medium transition-colors hover:bg-[#2a2d2e] hover:text-[#e1e1e1]',
                         currentValue === entity.id
-                          ? 'bg-brand/[0.12] text-white'
-                          : 'text-secondary'
+                          ? 'bg-[#37373d] text-white'
+                          : 'text-[#cccccc]'
                       )}
                     >
                       <div className="flex items-center gap-2.5 overflow-hidden pl-2">
@@ -398,7 +402,7 @@ export function EntitySelector({ isSecond = false }: { isSecond?: boolean }) {
                         </span>
                       </div>
                       {currentValue === entity.id && (
-                        <Check className="h-4 w-4 shrink-0 text-brand" />
+                        <Check className="h-4 w-4 shrink-0 text-[#007acc]" />
                       )}
                     </div>
                   ))}
@@ -415,7 +419,7 @@ export function EntitySelector({ isSecond = false }: { isSecond?: boolean }) {
     <div className="relative w-full" ref={containerRef}>
       <button
         onClick={toggleDropdown}
-        className="touch-target bg-surface/80 flex h-11 w-full items-center justify-between rounded-xl border border-white/[0.1] px-3 text-xs font-medium uppercase text-secondary outline-none transition-colors hover:border-brand/30 hover:text-white focus:border-brand/60 focus:ring-2 focus:ring-brand/20"
+        className="flex h-9 w-full items-center justify-between rounded-xl border border-primary/15 bg-primaryAccent px-3 text-xs font-medium uppercase text-primary outline-none focus:ring-1 focus:ring-primary/20"
       >
         <span className="truncate">
           {selectedEntity

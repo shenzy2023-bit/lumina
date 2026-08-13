@@ -3,7 +3,7 @@
 import ChatInput from './ChatInput'
 import MessageArea from './MessageArea'
 import { SelectionMenu } from './SelectionMenu'
-import { Menu, Mic, Share2 } from 'lucide-react'
+import { Menu, Share2 } from 'lucide-react'
 import { useStore } from '@/store'
 import { shareSessionAPI } from '@/api/os'
 import { toast } from 'sonner'
@@ -35,26 +35,19 @@ const ChatArea = () => {
   }
 
   return (
-    <main className="relative m-0 flex min-w-0 flex-grow flex-col overflow-hidden bg-background/70 md:m-1.5 md:rounded-2xl md:border md:border-white/[0.08] md:bg-background/80 md:shadow-xl md:shadow-black/10">
+    <main className="relative m-0 flex w-full flex-grow flex-col rounded-none bg-background md:m-1.5 md:rounded-xl">
       {/* Header */}
-      <div className="safe-area-top flex min-h-16 items-center justify-between gap-3 border-b border-white/[0.08] bg-background/70 px-3 py-2 backdrop-blur-xl sm:px-4">
-        <div className="flex min-w-0 items-center gap-2">
+      <div className="flex items-center justify-between border-b border-primary/10 p-4">
+        <div className="flex items-center gap-2">
           <button
-            type="button"
             onClick={() => setIsMobileSidebarOpen(true)}
-            className="touch-target flex items-center justify-center rounded-xl text-secondary transition-colors hover:bg-white/[0.08] hover:text-white md:hidden"
-            aria-label="Ana menüyü aç"
+            className="rounded-md p-1.5 text-primary hover:bg-accent md:hidden"
           >
             <Menu size={20} />
           </button>
-          <div className="min-w-0">
-            <span className="block truncate font-dmmono text-xs font-semibold uppercase tracking-[0.16em] text-white sm:text-sm">
-              Lumina Cloud
-            </span>
-            <span className="hidden text-[11px] text-muted sm:block">
-              Odaklanmış AI çalışma alanı
-            </span>
-          </div>
+          <span className="font-dmmono text-sm font-bold uppercase text-white md:hidden">
+            Lumina UI
+          </span>
         </div>
 
         <div className="flex items-center gap-2">
@@ -62,9 +55,23 @@ const ChatArea = () => {
             variant="outline"
             size="sm"
             onClick={() => setIsVoiceRoomOpen(true)}
-            className="touch-target flex min-h-10 items-center gap-2 rounded-xl border-white/[0.12] bg-white/[0.025] px-3 text-xs text-secondary hover:border-brand/30 hover:bg-brand/[0.08] hover:text-white"
+            className="text-muted-foreground flex items-center gap-2 border-primary/20 bg-primary/5 text-xs hover:bg-primary/10 hover:text-white"
           >
-            <Mic className="h-4 w-4 text-brand" />
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              width="14"
+              height="14"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+              <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+              <line x1="12" x2="12" y1="19" y2="22" />
+            </svg>
             Sesli Asistan
           </Button>
 
@@ -72,7 +79,7 @@ const ChatArea = () => {
             <Button
               variant="outline"
               size="sm"
-              className="touch-target flex min-h-10 items-center gap-2 rounded-xl border-white/[0.12] bg-white/[0.025] px-3 text-xs text-secondary hover:border-brand/30 hover:bg-brand/[0.08] hover:text-white"
+              className="text-muted-foreground flex items-center gap-2 text-xs hover:text-white"
               onClick={handleShare}
               disabled={isSharing}
             >
@@ -85,7 +92,7 @@ const ChatArea = () => {
 
       <MessageArea />
 
-      <div className="safe-area-bottom sticky bottom-0 z-20 w-full border-t border-white/[0.06] bg-background/80 px-2 pb-2 pt-2 backdrop-blur-xl md:px-4 md:pb-3">
+      <div className="sticky bottom-0 w-full px-2 pb-2 md:ml-9 md:px-4">
         <SelectionMenu />
         <ChatInput />
       </div>

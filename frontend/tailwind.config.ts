@@ -16,8 +16,7 @@ export default {
         brand: '#FF4017',
         surface: {
           DEFAULT: '#18181B',
-          raised: '#27272A',
-          elevated: '#303034'
+          raised: '#27272A'
         },
         background: {
           DEFAULT: '#111113',
