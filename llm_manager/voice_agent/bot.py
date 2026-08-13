@@ -1,104 +1,127 @@
+"""Lumina LiveKit voice agent for Pipecat 1.7+."""
+
+from __future__ import annotations
+
+import argparse
 import asyncio
 import os
-import sys
-import argparse
-import aiohttp
-from dotenv import load_dotenv
 
-from pipecat.frames.control_frames import EndFrame
+from dotenv import load_dotenv
+from pipecat.frames.frames import EndFrame, LLMMessagesAppendFrame
 from pipecat.pipeline.pipeline import Pipeline
 from pipecat.pipeline.runner import PipelineRunner
 from pipecat.pipeline.task import PipelineParams, PipelineTask
-from pipecat.processors.aggregators.openai_llm_context import OpenAILLMContext
-from pipecat.services.cartesia import CartesiaTTSService
-from pipecat.services.deepgram import DeepgramSTTService
-from pipecat.services.openai import OpenAILLMService
-from pipecat.transports.services.livekit import LiveKitTransport, LiveKitParams
+from pipecat.processors.aggregators.llm_context import LLMContext
+from pipecat.processors.aggregators.llm_response_universal import LLMContextAggregatorPair
+from pipecat.services.cartesia.tts import CartesiaTTSService
+from pipecat.services.deepgram.stt import DeepgramSTTService
+from pipecat.services.openai.llm import OpenAILLMService
+from pipecat.transports.livekit.transport import LiveKitParams, LiveKitTransport
 
-load_dotenv()
 
-async def main(room_name: str, session_id: str):
-    print(f"Starting Voice Agent for room {room_name}")
-    
+PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+load_dotenv(os.path.join(PROJECT_ROOT, ".env"))
+
+
+async def main(room_name: str, session_id: str, token: str) -> None:
+    """Join one LiveKit room and run the STT -> LLM -> TTS pipeline."""
+    del session_id
+
+    livekit_url = os.getenv("LIVEKIT_URL", "").strip()
+    deepgram_key = os.getenv("DEEPGRAM_API_KEY", "").strip()
+    cartesia_key = os.getenv("CARTESIA_API_KEY", "").strip()
+    openrouter_key = os.getenv("OPENROUTER_API_KEY", "").strip()
+    if not all((livekit_url, token, deepgram_key, cartesia_key, openrouter_key)):
+        raise RuntimeError(
+            "Voice agent yapılandırması eksik: LIVEKIT_URL, token, "
+            "DEEPGRAM_API_KEY, CARTESIA_API_KEY ve OPENROUTER_API_KEY gereklidir."
+        )
+
     transport = LiveKitTransport(
+        livekit_url,
+        token,
+        room_name,
         LiveKitParams(
-            url=os.getenv("LIVEKIT_URL"),
-            api_key=os.getenv("LIVEKIT_API_KEY"),
-            api_secret=os.getenv("LIVEKIT_API_SECRET"),
-            token=None,  
-            room_name=room_name,
-            participant_identity="lumina-agent",
-            participant_name="Lumina",
             audio_in_enabled=True,
             audio_out_enabled=True,
-        )
+        ),
     )
 
-    stt = DeepgramSTTService(api_key=os.getenv("DEEPGRAM_API_KEY"))
-    
-    # We will use OpenRouter via OpenAILLMService
+    stt = DeepgramSTTService(api_key=deepgram_key)
     llm = OpenAILLMService(
-        api_key=os.getenv("OPENROUTER_API_KEY"),
-        model="google/gemini-1.5-flash",
-        base_url="https://openrouter.ai/api/v1"
+        api_key=openrouter_key,
+        model=os.getenv("VOICE_LLM_MODEL", "google/gemini-1.5-flash"),
+        base_url="https://openrouter.ai/api/v1",
     )
-
     tts = CartesiaTTSService(
-        api_key=os.getenv("CARTESIA_API_KEY"),
-        voice_id="a0e99841-438c-4a64-b6a9-fe08d57d544a" # A fast standard voice
+        api_key=cartesia_key,
+        voice_id=os.getenv(
+            "CARTESIA_VOICE_ID", "a0e99841-438c-4a64-b6a9-fe08d57d544a"
+        ),
+        model=os.getenv("CARTESIA_MODEL", "sonic-2"),
     )
 
-    context = OpenAILLMContext(
-        [
-            {"role": "system", "content": "Sen Lumina'sın. Kullanıcı ile sesli olarak sohbet ediyorsun. Yanıtların kısa, akıcı ve doğal konuşma dilinde olmalı. Markdown kullanma."},
+    context = LLMContext(
+        messages=[
+            {
+                "role": "system",
+                "content": (
+                    "Sen Lumina adındaki Türkçe konuşan, doğal ve kısa yanıtlar veren "
+                    "bir sesli asistansın. Markdown, emoji veya uzun listeler kullanma."
+                ),
+            }
         ]
     )
-
-    context_aggregator = llm.create_context_aggregator(context)
-
+    context_aggregator = LLMContextAggregatorPair(context)
     pipeline = Pipeline(
         [
-            transport.input(),   
-            stt,                 
-            context_aggregator.user(), 
-            llm,                 
-            tts,                 
-            transport.output(),  
-            context_aggregator.assistant(), 
+            transport.input(),
+            stt,
+            context_aggregator.user(),
+            llm,
+            tts,
+            transport.output(),
+            context_aggregator.assistant(),
         ]
     )
-
     task = PipelineTask(
         pipeline,
-        PipelineParams(
+        params=PipelineParams(
             allow_interruptions=True,
             enable_metrics=True,
             enable_usage_metrics=True,
         ),
     )
 
-    @transport.event_handler("on_participant_joined")
-    async def on_participant_joined(transport, participant):
-        print(f"Participant joined: {participant.identity}")
-        from pipecat.frames.frames import LLMMessagesFrame
-        messages = context.get_messages()
-        messages.append({"role": "system", "content": "Kullanıcı odaya katıldı. Lütfen 'Merhaba, ben Lumina. Size nasıl yardımcı olabilirim?' diyerek söze başla."})
-        await task.queue_frames([LLMMessagesFrame(messages)])
+    @transport.event_handler("on_first_participant_joined")
+    async def on_first_participant_joined(participant_id: str) -> None:
+        print(f"Participant joined: {participant_id}")
+        await task.queue_frames(
+            [
+                LLMMessagesAppendFrame(
+                    messages=[
+                        {
+                            "role": "user",
+                            "content": "Kullanıcı odaya katıldı. Kısa bir selam ver ve nasıl yardımcı olabileceğini sor.",
+                        }
+                    ]
+                )
+            ]
+        )
 
-    @transport.event_handler("on_participant_left")
-    async def on_participant_left(transport, participant, reason):
-        print(f"Participant left: {participant.identity}")
+    @transport.event_handler("on_participant_disconnected")
+    async def on_participant_disconnected(participant_id: str) -> None:
+        print(f"Participant left: {participant_id}")
         await task.queue_frames([EndFrame()])
 
-    runner = PipelineRunner()
-    
-    await runner.run(task)
+    await PipelineRunner().run(task)
     print("Voice Agent ended.")
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Lumina Voice Agent")
-    parser.add_argument("--room", required=True, help="LiveKit Room Name")
-    parser.add_argument("--session", required=True, help="Session ID for context")
+    parser.add_argument("--room", required=True, help="LiveKit room name")
+    parser.add_argument("--session", required=True, help="Session ID")
+    parser.add_argument("--token", required=True, help="Signed LiveKit participant token")
     args = parser.parse_args()
-
-    asyncio.run(main(args.room, args.session))
+    asyncio.run(main(args.room, args.session, args.token))

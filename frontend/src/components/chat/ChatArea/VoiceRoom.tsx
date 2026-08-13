@@ -14,6 +14,7 @@ import { ConnectionState, Track } from 'livekit-client'
 import { Mic, MicOff, PhoneOff, Loader2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { useStore } from '@/store'
+import { supabase } from '@/lib/supabase'
 
 interface VoiceRoomProps {
   onClose: () => void
@@ -25,24 +26,42 @@ export default function VoiceRoom({ onClose }: VoiceRoomProps) {
   const { selectedModel } = useStore()
 
   useEffect(() => {
-    // Fetch token when the component mounts
+    let cancelled = false
+
     const fetchToken = async () => {
       try {
-        const response = await fetch('/api/voice/token')
-        const data = await response.json()
-        if (data.token) {
+        const { data: { session } } = await supabase.auth.getSession()
+        const headers: Record<string, string> = {}
+        if (session?.access_token) {
+          headers.Authorization = `Bearer ${session.access_token}`
+        }
+        const response = await fetch("/api/voice/token", {
+          headers,
+          credentials: "include",
+        })
+        const data = await response.json().catch(() => ({}))
+        if (!response.ok) {
+          throw new Error(data.detail || `Sesli asistan başlatılamadı (${response.status})`)
+        }
+        if (!data.token || !data.url) {
+          throw new Error("LiveKit token yanıtı eksik")
+        }
+        if (!cancelled) {
           setToken(data.token)
           setUrl(data.url)
-        } else {
-          toast.error('Token alınamadı')
-          onClose()
         }
       } catch (error) {
-        toast.error('Bağlantı hatası')
+        if (cancelled) return
+        const message = error instanceof Error ? error.message : "Bilinmeyen bağlantı hatası"
+        toast.error(message)
         onClose()
       }
     }
-    fetchToken()
+
+    void fetchToken()
+    return () => {
+      cancelled = true
+    }
   }, [onClose])
 
   if (!token || !url) {
@@ -65,6 +84,10 @@ export default function VoiceRoom({ onClose }: VoiceRoomProps) {
       video={false}
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xl"
       onDisconnected={onClose}
+      onError={(error) => {
+        toast.error(error instanceof Error ? error.message : "LiveKit bağlantı hatası")
+        onClose()
+      }}
     >
       <RoomAudioRenderer />
       <VoiceAssistantUI onClose={onClose} model={selectedModel || 'Bilinmiyor'} />

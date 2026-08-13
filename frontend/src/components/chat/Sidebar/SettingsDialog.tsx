@@ -25,14 +25,36 @@ export default function SettingsDialog() {
     groq_api_key: '',
     anthropic_api_key: '',
     openrouter_api_key: ''
-  })
 
+  })
+  const [configured, setConfigured] = useState({
+    gemini_api_key: false,
+    browser_use_gemini_api_key: false,
+    browser_use_cloud_api_key: false,
+    groq_api_key: false,
+    anthropic_api_key: false,
+    openrouter_api_key: false
+  })
   useEffect(() => {
     if (open) {
-      fetch('/api/settings')
+      fetch('/api/settings', {
+        headers: { 'X-Admin-Key': localStorage.getItem('lumina_admin_key') || '' }
+      })
         .then(res => res.json())
         .then(data => {
-          setSettings(data)
+          setSettings(prev => ({
+            ...prev,
+            models_dir: data.models_dir ?? prev.models_dir,
+            airllm_threshold: data.airllm_threshold ?? prev.airllm_threshold
+          }))
+          setConfigured({
+            gemini_api_key: Boolean(data.gemini_api_key_configured),
+            browser_use_gemini_api_key: Boolean(data.browser_use_gemini_api_key_configured),
+            browser_use_cloud_api_key: Boolean(data.browser_use_cloud_api_key_configured),
+            groq_api_key: Boolean(data.groq_api_key_configured),
+            anthropic_api_key: Boolean(data.anthropic_api_key_configured),
+            openrouter_api_key: Boolean(data.openrouter_api_key_configured)
+          })
         })
         .catch(err => toast.error('Failed to load settings'))
     }
@@ -41,9 +63,14 @@ export default function SettingsDialog() {
   const handleSave = async () => {
     setLoading(true)
     try {
+      const adminKey = localStorage.getItem('lumina_admin_key')
+      if (!adminKey) throw new Error('Admin key required')
       const res = await fetch('/api/settings', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Admin-Key': adminKey
+        },
         body: JSON.stringify({
           ...settings,
           airllm_threshold: Number(settings.airllm_threshold)
@@ -105,7 +132,7 @@ export default function SettingsDialog() {
             <label className="text-xs font-medium uppercase text-primary">Gemini API Key (Comma-separated for multiple keys)</label>
             <input
               type="password"
-              placeholder="key1, key2, key3..."
+              placeholder={configured.gemini_api_key ? "Zaten yapılandırıldı; değiştirmek için yeni anahtar girin" : "key1, key2, key3..."}
               value={settings.gemini_api_key}
               onChange={(e) => setSettings({ ...settings, gemini_api_key: e.target.value })}
               className="flex h-9 w-full rounded-xl border border-primary/15 bg-accent p-3 text-xs font-medium text-primary placeholder:text-muted/50"
@@ -135,7 +162,7 @@ export default function SettingsDialog() {
             <label className="text-xs font-medium uppercase text-primary">Groq API Key (Comma-separated for multiple keys)</label>
             <input
               type="password"
-              placeholder="key1, key2, key3..."
+              placeholder={configured.openrouter_api_key ? "Zaten yapılandırıldı; değiştirmek için yeni anahtar girin" : "key1, key2, key3..."}
               value={settings.groq_api_key}
               onChange={(e) => setSettings({ ...settings, groq_api_key: e.target.value })}
               className="flex h-9 w-full rounded-xl border border-primary/15 bg-accent p-3 text-xs font-medium text-primary placeholder:text-muted/50"

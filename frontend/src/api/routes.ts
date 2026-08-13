@@ -2,7 +2,7 @@ export const APIRoutes = {
   GetAgents: (agentOSUrl: string) => `${agentOSUrl}/agents`,
   AgentRun: (agentOSUrl: string) => `${agentOSUrl}/agents/{agent_id}/runs`,
   Status: (agentOSUrl: string) => `${agentOSUrl}/health`,
-  GetSessions: (agentOSUrl: string) => `/api/sessions`,
+  GetSessions: (agentOSUrl: string) => { void agentOSUrl; return `/api/sessions` },
   GetSession: (agentOSUrl: string, sessionId: string) =>
     `/api/sessions/${sessionId}/runs`,
 

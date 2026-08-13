@@ -1,14 +1,17 @@
 import os
+import sys
 os.environ["PYTHONIOENCODING"] = "utf-8"
 os.environ["PYTHONUTF8"] = "1"
 import logging
 import json
 import asyncio
 import re
+import secrets
 import base64
 import io
 import traceback
 import ipaddress
+import socket
 import subprocess
 import tempfile
 from typing import List, Dict, Any, Optional, AsyncGenerator, Union
@@ -57,6 +60,7 @@ from llm_manager.config import Config
 from llm_manager.core.model_registry import ModelRegistry
 from llm_manager.core.router import Router
 from llm_manager.core.session_manager import SessionManager
+from llm_manager.core.api_key_manager import ApiKeyManager
 from llm_manager.core.browser_agent import BrowserAgent
 from llm_manager.core.mem0_manager import Mem0Manager
 from llm_manager.core.crawler_manager import CrawlerManager
@@ -112,6 +116,8 @@ app = FastAPI(
     lifespan=lifespan
 )
 
+CODE_EXECUTION_ENABLED = os.getenv("ENABLE_CODE_EXECUTION", "false").lower() in {"1", "true", "yes"}
+
 cors_origins = [origin.strip() for origin in os.getenv("CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000").split(",") if origin.strip()]
 app.add_middleware(
     CORSMiddleware,
@@ -129,8 +135,8 @@ if RATE_LIMIT_ENABLED:
 registry = ModelRegistry()
 registry.scan_models()
 router = Router(registry)
-SUPABASE_URL = os.environ.get("NEXT_PUBLIC_SUPABASE_URL", "https://REDACTED_PROJECT.supabase.co")
-SUPABASE_KEY = os.environ.get("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", "REDACTED_SUPABASE_PUBLISHABLE_KEY")
+SUPABASE_URL = os.environ.get("NEXT_PUBLIC_SUPABASE_URL", "")
+SUPABASE_KEY = os.environ.get("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", "")
 session_manager = SessionManager(supabase_url=SUPABASE_URL, supabase_key=SUPABASE_KEY)
 browser_agent = BrowserAgent()
 admin_manager = AdminManager(session_manager=session_manager, model_registry=registry)
@@ -196,15 +202,27 @@ class TitleRequest(BaseModel):
 class SettingsRequest(BaseModel):
     models_dir: str
     airllm_threshold: float
-    gemini_api_key: str = ""
-    browser_use_gemini_api_key: str = ""
-    browser_use_cloud_api_key: str = ""
-    groq_api_key: str = ""
-    anthropic_api_key: str = ""
-    openrouter_api_key: str = ""
+    gemini_api_key: Optional[str] = None
+    browser_use_gemini_api_key: Optional[str] = None
+    browser_use_cloud_api_key: Optional[str] = None
+    groq_api_key: Optional[str] = None
+    anthropic_api_key: Optional[str] = None
+    openrouter_api_key: Optional[str] = None
 
 class BranchRequest(BaseModel):
     run_index: int
+
+def _require_admin(request: Request) -> None:
+    """Require the configured admin secret for global settings and diagnostics."""
+    provided = request.headers.get("X-Admin-Key", "")
+    if not provided or not admin_manager.authenticate(provided):
+        raise HTTPException(status_code=401, detail="Yetkisiz erişim")
+
+async def _read_upload_limited(upload: UploadFile, max_bytes: int = 10 * 1024 * 1024) -> bytes:
+    content = await upload.read(max_bytes + 1)
+    if len(content) > max_bytes:
+        raise HTTPException(status_code=413, detail="Dosya çok büyük (Maks 10MB)")
+    return content
 
 # ─── Events & Middleware ───────────────────────────────────────────────────────
 
@@ -466,21 +484,31 @@ async def _apply_auto_triggers(dict_messages: list, request: ChatRequest, status
 
 
 def _is_public_http_url(url: str | None) -> bool:
-    """Reject non-HTTP, localhost and literal private-network crawl targets."""
+    """Allow only public HTTP(S) targets after DNS resolution."""
     if not url:
         return False
-    parsed = urlparse(url)
-    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
-        return False
-    hostname = parsed.hostname.lower().rstrip(".")
-    if hostname in {"localhost", "localhost.localdomain"} or hostname.endswith(".local"):
-        return False
     try:
-        address = ipaddress.ip_address(hostname)
-        return not (address.is_private or address.is_loopback or address.is_link_local or address.is_reserved or address.is_multicast)
-    except ValueError:
+        parsed = urlparse(url)
+        if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+            return False
+        if parsed.username or parsed.password:
+            return False
+        if parsed.port not in {None, 80, 443}:
+            return False
+        hostname = parsed.hostname.lower().rstrip(".")
+        if hostname in {"localhost", "localhost.localdomain"} or hostname.endswith(".localhost"):
+            return False
+        addresses = socket.getaddrinfo(hostname, parsed.port or 443, type=socket.SOCK_STREAM)
+        if not addresses:
+            return False
+        for entry in addresses:
+            address = ipaddress.ip_address(entry[4][0])
+            if (address.is_private or address.is_loopback or address.is_link_local
+                    or address.is_reserved or address.is_multicast or address.is_unspecified):
+                return False
         return True
-
+    except (ValueError, OSError, socket.gaierror):
+        return False
 
 def _validate_attached_images(request: ChatRequest) -> None:
     if request.attached_images:
@@ -868,7 +896,7 @@ async def chat_stream(request: Request, payload: ChatRequest, background_tasks: 
 async def rag_upload(request: Request, file: UploadFile = File(...)):
     """Upload and ingest a document into the RAG knowledge base."""
     user_id, access_token = _session_identity(request)
-    content = await file.read()
+    content = await _read_upload_limited(file)
     if len(content) > 10 * 1024 * 1024:  # 10MB limit
         raise HTTPException(status_code=413, detail="Dosya çok büyük (Maks 10MB)")
     try:
@@ -893,56 +921,57 @@ def rag_delete(request: Request, doc_id: str):
     if rag_manager.delete_document(doc_id, user_id=user_id):
         return {"status": "deleted", "doc_id": doc_id}
     raise HTTPException(status_code=404, detail="Doküman bulunamadı")
-# ─── Voice Agent Endpoint ───────────────────────────────────────────────────────
+# ─── Voice Agent Endpoint ─────────────────────────────────────────────────────
+voice_bot_processes: dict[str, subprocess.Popen] = {}
 
 @app.get("/api/voice/token")
+@limiter.limit("10/minute")
 def get_voice_token(request: Request):
-    """Generate LiveKit token for user and spawn Pipecat bot."""
-    user_id, session_id = _session_identity(request)
+    """Create user and agent tokens and start one Pipecat worker per room."""
+    _user_id, session_id = _session_identity(request)
     room_name = f"room-{session_id}"
-    participant_name = "User"
-    
+    livekit_url = os.getenv("LIVEKIT_URL", "").strip()
+    api_key = os.getenv("LIVEKIT_API_KEY", "").strip()
+    api_secret = os.getenv("LIVEKIT_API_SECRET", "").strip()
+    if not livekit_url or not api_key or not api_secret:
+        raise HTTPException(status_code=503, detail="LiveKit yapılandırması eksik.")
     try:
         from livekit import api
-    except ImportError:
-        raise HTTPException(status_code=500, detail="LiveKit SDK not installed")
-        
-    api_key = os.getenv("LIVEKIT_API_KEY")
-    api_secret = os.getenv("LIVEKIT_API_SECRET")
-    
-    if not api_key or not api_secret:
-        raise HTTPException(status_code=500, detail="LiveKit credentials missing")
-        
-    token = api.AccessToken(api_key, api_secret) \
-        .with_identity(user_id) \
-        .with_name(participant_name) \
-        .with_grants(api.VideoGrants(
-            room_join=True,
-            room=room_name,
-            can_publish=True,
-            can_subscribe=True,
-            can_publish_data=True,
-        )).to_jwt()
-        
-    bot_script = os.path.join(os.path.dirname(__file__), "llm_manager", "voice_agent", "bot.py")
-    import subprocess, sys
-    
-    # Run the bot with the correct environment (picking a single API key from the pool)
-    from llm_manager.core.api_key_manager import ApiKeyManager
-    bot_env = os.environ.copy()
-    
-    openrouter_key = ApiKeyManager.get_instance().get_available_key("openrouter")
-    if openrouter_key:
-        bot_env["OPENROUTER_API_KEY"] = openrouter_key
-        
-    subprocess.Popen(
-        [sys.executable, bot_script, "--room", room_name, "--session", session_id],
-        env=bot_env
-    )
-
-    
-    return {"token": token, "url": os.getenv("LIVEKIT_URL")}
-
+    except ImportError as exc:
+        raise HTTPException(status_code=503, detail="LiveKit SDK kurulu değil.") from exc
+    try:
+        user_token = (api.AccessToken(api_key, api_secret)
+                      .with_identity(f"user-{session_id}")
+                      .with_name("User")
+                      .with_grants(api.VideoGrants(room_join=True, room=room_name, can_publish=True, can_subscribe=True, can_publish_data=True))
+                      .to_jwt())
+        bot_token = (api.AccessToken(api_key, api_secret)
+                     .with_identity("lumina-agent")
+                     .with_name("Lumina")
+                     .with_grants(api.VideoGrants(room_join=True, room=room_name, can_publish=True, can_subscribe=True, can_publish_data=True))
+                     .to_jwt())
+        openrouter_key = ApiKeyManager.get_instance().get_available_key("openrouter") or os.getenv("OPENROUTER_API_KEY", "").strip()
+        if not openrouter_key:
+            raise HTTPException(status_code=503, detail="Sesli asistan için OpenRouter anahtarı yapılandırılmamış.")
+        existing = voice_bot_processes.get(room_name)
+        if not existing or existing.poll() is not None:
+            bot_script = os.path.join(os.path.dirname(__file__), "llm_manager", "voice_agent", "bot.py")
+            bot_env = os.environ.copy()
+            bot_env["OPENROUTER_API_KEY"] = openrouter_key
+            bot_env["LIVEKIT_URL"] = livekit_url
+            bot_env["LIVEKIT_API_KEY"] = api_key
+            bot_env["LIVEKIT_API_SECRET"] = api_secret
+            voice_bot_processes[room_name] = subprocess.Popen(
+                [sys.executable, bot_script, "--room", room_name, "--session", session_id, "--token", bot_token],
+                env=bot_env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+        return {"token": user_token, "url": livekit_url, "room": room_name}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.exception("Voice agent başlatma hatası")
+        raise HTTPException(status_code=500, detail="Sesli asistan başlatılamadı.") from exc
 
 # ─── STT Endpoint ────────────────────────────────────────────────────────────
 
@@ -957,7 +986,7 @@ async def speech_to_text(request: Request, audio: UploadFile = File(...)):
         if not Config.GROQ_API_KEY:
             raise HTTPException(status_code=503, detail="Groq API Key bulunamadı. Ses çevirisi yapılamıyor.")
 
-        content = await audio.read()
+        content = await _read_upload_limited(audio)
         suffix = os.path.splitext(audio.filename or ".webm")[1] or ".webm"
 
         with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
@@ -1116,37 +1145,41 @@ async def branch_session(session_id: str, request: BranchRequest, http_request: 
 
 @app.get("/api/settings")
 def get_settings(request: Request):
-    user_id, access_token = _session_identity(request)
+    _require_admin(request)
     return {
         "models_dir": Config.MODELS_DIR,
         "airllm_threshold": Config.AIRLLM_THRESHOLD_GB,
-        "gemini_api_key": Config.GEMINI_API_KEY,
-        "browser_use_gemini_api_key": Config.BROWSER_USE_GEMINI_API_KEY,
-        "browser_use_cloud_api_key": Config.BROWSER_USE_CLOUD_API_KEY,
-        "groq_api_key": Config.GROQ_API_KEY,
-        "anthropic_api_key": Config.ANTHROPIC_API_KEY,
-        "openrouter_api_key": Config.OPENROUTER_API_KEY
+        "gemini_api_key_configured": bool(Config.GEMINI_API_KEY),
+        "browser_use_gemini_api_key_configured": bool(Config.BROWSER_USE_GEMINI_API_KEY),
+        "browser_use_cloud_api_key_configured": bool(Config.BROWSER_USE_CLOUD_API_KEY),
+        "groq_api_key_configured": bool(Config.GROQ_API_KEY),
+        "anthropic_api_key_configured": bool(Config.ANTHROPIC_API_KEY),
+        "openrouter_api_key_configured": bool(Config.OPENROUTER_API_KEY),
     }
-
 
 @app.post("/api/settings")
 def update_settings(req: SettingsRequest, request: Request):
-    user_id, access_token = _session_identity(request)
+    _require_admin(request)
     try:
         Config.set_models_dir(req.models_dir)
         Config.set_airllm_threshold(req.airllm_threshold)
-        Config.set_gemini_api_key(req.gemini_api_key)
-        Config.set_browser_use_gemini_api_key(req.browser_use_gemini_api_key)
-        Config.set_browser_use_cloud_api_key(req.browser_use_cloud_api_key)
-        Config.set_groq_api_key(req.groq_api_key)
-        Config.set_anthropic_api_key(req.anthropic_api_key)
-        Config.set_openrouter_api_key(req.openrouter_api_key)
+        if req.gemini_api_key:
+            Config.set_gemini_api_key(req.gemini_api_key)
+        if req.browser_use_gemini_api_key:
+            Config.set_browser_use_gemini_api_key(req.browser_use_gemini_api_key)
+        if req.browser_use_cloud_api_key:
+            Config.set_browser_use_cloud_api_key(req.browser_use_cloud_api_key)
+        if req.groq_api_key:
+            Config.set_groq_api_key(req.groq_api_key)
+        if req.anthropic_api_key:
+            Config.set_anthropic_api_key(req.anthropic_api_key)
+        if req.openrouter_api_key:
+            Config.set_openrouter_api_key(req.openrouter_api_key)
         registry.scan_models()
         return {"status": "success", "message": "Ayarlar güncellendi ve modeller yeniden tarandı."}
     except Exception as e:
         logger.error(f"Ayarlar güncellenirken hata: {e}")
         raise HTTPException(status_code=500, detail=str(e))
-
 
 # ─── Misc Endpoints ───────────────────────────────────────────────────────────
 
@@ -1167,7 +1200,7 @@ def generate_title(request: TitleRequest):
 
 @app.get("/api/logs")
 def get_logs(request: Request):
-    user_id, access_token = _session_identity(request)
+    _require_admin(request)
     try:
         if os.path.exists("app.log"):
             with open("app.log", "r", encoding="utf-8") as f:
@@ -1175,20 +1208,14 @@ def get_logs(request: Request):
             return {"logs": "".join(lines[-100:])}
         return {"logs": "Henüz log kaydı bulunmuyor."}
     except Exception as e:
-        return {"logs": f"Log okuma hatası: {str(e)}"}
-
-
+        logger.error("Log okuma hatası: %s", e)
+        return {"logs": "Log okuma hatası."}
 # ─── Admin Panel API ────────────────────────────────────────────────────────
 @app.get("/api/admin/metrics")
 @limiter.limit("30/minute")
 def get_admin_metrics(request: Request):
-    admin_key = request.headers.get("X-Admin-Key", "")
-    if not admin_manager.authenticate(admin_key):
-        raise HTTPException(status_code=401, detail="Yetkisiz erişim (Invalid Admin Key)")
+    _require_admin(request)
     return admin_manager.get_metrics()
-
-
-# ─── Persona Endpoints ────────────────────────────────────────────────────────
 
 @app.get("/api/personas")
 def get_personas(request: Request):
@@ -1216,48 +1243,50 @@ def delete_persona(request: Request, persona_id: str):
 @app.post("/api/code/run")
 @limiter.limit("20/minute")
 def run_code(request: Request, payload: CodeRunRequest):
+    if not CODE_EXECUTION_ENABLED:
+        raise HTTPException(status_code=403, detail="Kod çalıştırma özelliği devre dışı.")
+    _require_admin(request)
     if payload.language.lower() != "python":
-        raise HTTPException(status_code=400, detail="Sadece Python destekleniyor (Güvenlik gereği).")
-
-    # Basit güvenlik filtresi (çok ilkel)
-    forbidden = ["os.system", "subprocess", "rm -rf", "shutil.rmtree", "eval(", "exec("]
-    if any(f in payload.code for f in forbidden):
-        return {"output": "Güvenlik uyarısı: Yasaklı komut kullanımı tespit edildi."}
-
+        raise HTTPException(status_code=400, detail="Sadece Python destekleniyor.")
+    if len(payload.code) > 20000:
+        raise HTTPException(status_code=413, detail="Kod 20.000 karakteri aşamaz.")
+    forbidden = ["os.system", "subprocess", "shutil", "eval(", "exec(", "__import__", "socket", "ctypes"]
+    if any(item in payload.code for item in forbidden):
+        raise HTTPException(status_code=400, detail="Yasaklı komut kullanımı tespit edildi.")
+    temp_path = None
     try:
-        with tempfile.NamedTemporaryFile(mode='w', suffix='.py', delete=False, encoding='utf-8') as f:
-            f.write(payload.code)
-            temp_path = f.name
-        
-        result = subprocess.run(
-            ["python", temp_path],
-            capture_output=True,
-            text=True,
-            timeout=10,
-            encoding='utf-8'
-        )
-        
-        os.remove(temp_path)
-        
-        output = result.stdout
-        if result.stderr:
-            output += f"\n[ERROR]\n{result.stderr}"
-            
-        return {"output": output or "Program başarılı (Çıktı yok)."}
-        
+        with tempfile.NamedTemporaryFile(mode="w", suffix=".py", delete=False, encoding="utf-8") as tmp:
+            tmp.write(payload.code)
+            temp_path = tmp.name
+        safe_env = {
+            "PATH": os.getenv("PATH", ""),
+            "SystemRoot": os.getenv("SystemRoot", ""),
+            "TEMP": tempfile.gettempdir(),
+            "TMP": tempfile.gettempdir(),
+            "PYTHONIOENCODING": "utf-8",
+            "PYTHONUTF8": "1",
+        }
+        result = subprocess.run([sys.executable, temp_path], capture_output=True, text=True, timeout=10, encoding="utf-8", env=safe_env, cwd=tempfile.gettempdir())
+        output = (result.stdout or "") + (("\n[ERROR]\n" + result.stderr) if result.stderr else "")
+        return {"output": output[-20000:] or "Program başarılı (Çıktı yok)."}
     except subprocess.TimeoutExpired:
-        if os.path.exists(temp_path):
-            os.remove(temp_path)
         return {"output": "Hata: Kod zaman aşımına uğradı (Timeout 10s)."}
-    except Exception as e:
-        return {"output": f"Sistem hatası: {str(e)}"}
+    except Exception:
+        logger.exception("Code sandbox hatası")
+        return {"output": "Sistem hatası: Kod çalıştırılamadı."}
+    finally:
+        if temp_path and os.path.exists(temp_path):
+            try:
+                os.remove(temp_path)
+            except OSError:
+                logger.warning("Geçici kod dosyası silinemedi: %s", temp_path)
 
 @app.post("/api/analyze/spreadsheet")
 async def analyze_spreadsheet(file: UploadFile = File(...)):
     try:
         import pandas as pd
         
-        content = await file.read()
+        content = await _read_upload_limited(file)
         filename = file.filename.lower()
         
         if filename.endswith(".csv"):

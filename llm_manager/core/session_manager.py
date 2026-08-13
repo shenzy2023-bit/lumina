@@ -1,5 +1,6 @@
 """User-scoped, model-scoped session persistence backed by Supabase."""
 import logging
+import os
 import time
 import uuid
 from typing import Any, Dict, List, Optional
@@ -193,6 +194,10 @@ class SessionManager:
     def get_shared_session(self, public_id: str) -> Optional[Dict[str, Any]]:
         links = self._load_shared_links()
         info = links.get(public_id)
+        if info and int(time.time()) - int(info.get("created_at", 0)) > int(os.getenv("SHARED_LINK_TTL_SECONDS", "604800")):
+            links.pop(public_id, None)
+            self._save_shared_links(links)
+            return None
         if not info:
             return None
             

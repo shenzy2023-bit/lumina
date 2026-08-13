@@ -1,5 +1,6 @@
 import os
 import logging
+import secrets
 from typing import Dict, Any
 from llm_manager.core.session_manager import SessionManager
 from llm_manager.core.model_registry import ModelRegistry
@@ -13,13 +14,13 @@ class AdminManager:
         self.session_manager = session_manager
         self.model_registry = model_registry
         # Güvenlik için default bir admin key
-        self.admin_key = os.getenv("ADMIN_SECRET_KEY", "lumina-default-admin")
+        self.admin_key = os.getenv("ADMIN_SECRET_KEY", "").strip()
         
     def authenticate(self, key: str) -> bool:
         """İstemciden gelen X-Admin-Key başlığını doğrular."""
         if not key or not self.admin_key:
             return False
-        return key == self.admin_key
+        return secrets.compare_digest(key, self.admin_key)
         
     def get_metrics(self) -> Dict[str, Any]:
         """Sistem metriklerini (oturum sayıları, model türleri vb.) getirir."""

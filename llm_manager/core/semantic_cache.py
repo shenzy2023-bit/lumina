@@ -26,8 +26,14 @@ class SemanticCacheManager:
 
     def __init__(self):
         try:
-            QDRANT_URL = os.environ.get("QDRANT_URL", "https://e59dabd1-6fe7-4842-9b38-5a3903879fb8.eu-central-1-0.aws.cloud.qdrant.io")
-            QDRANT_API_KEY = os.environ.get("QDRANT_API_KEY", "REDACTED_QDRANT_API_KEY")
+            QDRANT_URL = os.environ.get("QDRANT_URL", "").strip()
+            QDRANT_API_KEY = os.environ.get("QDRANT_API_KEY", "").strip()
+            if not QDRANT_URL or not QDRANT_API_KEY:
+                self.enabled = False
+                self.qclient = None
+                logger.warning("Semantic Cache devre dışı: QDRANT_URL/QDRANT_API_KEY ayarlı değil.")
+                return
+
             
             self.qclient = QdrantClient(url=QDRANT_URL, api_key=QDRANT_API_KEY)
             

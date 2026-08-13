@@ -13,7 +13,7 @@ const authHeaders = async (token?: string | null) => {
         workspaceId = store.state.activeWorkspace
       }
     }
-  } catch(e) {}
+  } catch {}
 
   return {
     'Content-Type': 'application/json',

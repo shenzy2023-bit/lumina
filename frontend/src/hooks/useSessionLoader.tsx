@@ -28,7 +28,6 @@ interface LoaderArgs {
 const useSessionLoader = () => {
   const { user } = useAuth()
   const setMessages = useStore((state) => state.setMessages)
-  const selectedEndpoint = useStore((state) => state.selectedEndpoint)
   const authToken = useStore((state) => state.authToken)
   const setIsSessionsLoading = useStore((state) => state.setIsSessionsLoading)
   const setSessionsData = useStore((state) => state.setSessionsData)
@@ -56,7 +55,7 @@ const useSessionLoader = () => {
         setIsSessionsLoading(false)
       }
     },
-    [selectedEndpoint, authToken, setSessionsData, setIsSessionsLoading, user?.id]
+    [authToken, setSessionsData, setIsSessionsLoading, user?.id]
   )
 
   const getSession = useCallback(
@@ -161,7 +160,7 @@ const useSessionLoader = () => {
         return null
       }
     },
-    [selectedEndpoint, authToken, setMessages]
+    [authToken, setMessages]
   )
 
   return { getSession, getSessions }

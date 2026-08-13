@@ -35,7 +35,6 @@ const ChatInput = () => {
       setTimeout(() => chatInputRef.current?.focus(), 50)
     }
   }, [initialPrompt, setInitialPrompt, chatInputRef])
-  const isMem0 = useStore((state) => state.isMem0)
   const isAgentMode = useStore((state) => state.isAgentMode)
   const setIsAgentMode = useStore((state) => state.setIsAgentMode)
   const isStreaming = useStore((state) => state.isStreaming)
