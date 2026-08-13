@@ -83,6 +83,7 @@ function VoiceAssistantUI({ onClose, model }: { onClose: () => void, model: stri
     setIsMuted(!isMuted)
   }, [room, isMuted])
 
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const userTrackRef = {
     participant: room.localParticipant,
     source: Track.Source.Microphone
