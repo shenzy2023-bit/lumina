@@ -928,7 +928,7 @@ def get_voice_token(request: Request):
     from llm_manager.core.api_key_manager import ApiKeyManager
     bot_env = os.environ.copy()
     
-    openrouter_key = ApiKeyManager.get_instance().get_api_key("openrouter")
+    openrouter_key = ApiKeyManager.get_instance().get_available_key("openrouter")
     if openrouter_key:
         bot_env["OPENROUTER_API_KEY"] = openrouter_key
         
