@@ -163,8 +163,8 @@ if RATE_LIMIT_ENABLED:
 registry = ModelRegistry()
 registry.scan_models()
 router = Router(registry)
-SUPABASE_URL = os.environ.get("NEXT_PUBLIC_SUPABASE_URL", "")
-SUPABASE_KEY = os.environ.get("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", "")
+SUPABASE_URL = os.environ.get("NEXT_PUBLIC_SUPABASE_URL", "https://REDACTED_PROJECT.supabase.co")
+SUPABASE_KEY = os.environ.get("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", "REDACTED_SUPABASE_PUBLISHABLE_KEY")
 session_manager = SessionManager(supabase_url=SUPABASE_URL, supabase_key=SUPABASE_KEY)
 browser_agent = BrowserAgent() if BrowserAgent else None
 admin_manager = AdminManager(session_manager=session_manager, model_registry=registry)
