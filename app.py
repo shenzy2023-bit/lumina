@@ -17,7 +17,7 @@ import ipaddress
 import socket
 import subprocess
 import tempfile
-from typing import List, Dict, Any, Optional, AsyncGenerator, Union
+from typing import TYPE_CHECKING, List, Dict, Any, Optional, AsyncGenerator, Union
 
 from fastapi import FastAPI, HTTPException, BackgroundTasks, Request, UploadFile, File, Form
 from fastapi.responses import StreamingResponse, JSONResponse
@@ -64,15 +64,37 @@ from llm_manager.core.model_registry import ModelRegistry
 from llm_manager.core.router import Router
 from llm_manager.core.session_manager import SessionManager
 from llm_manager.core.api_key_manager import ApiKeyManager
-from llm_manager.core.browser_agent import BrowserAgent
 from llm_manager.core.mem0_manager import Mem0Manager
-from llm_manager.core.crawler_manager import CrawlerManager
-from llm_manager.core.rag_manager import RAGManager
 from llm_manager.core.system_monitor import get_system_stats
 from llm_manager.core.council_manager import CouncilManager
-from llm_manager.core.semantic_cache import SemanticCacheManager
 from llm_manager.core.admin_manager import AdminManager
 from llm_manager.core.persona_manager import PersonaManager
+
+LOW_MEMORY_MODE = os.getenv(
+    "LOW_MEMORY_MODE",
+    "true" if (os.getenv("RENDER") or os.getenv("RENDER_SERVICE_ID")) else "false",
+).lower() in {"1", "true", "yes", "on"}
+MAX_ACTIVE_VOICE_BOTS = max(
+    0,
+    int(os.getenv("MAX_ACTIVE_VOICE_BOTS", "0" if LOW_MEMORY_MODE else "2")),
+)
+
+if TYPE_CHECKING:
+    from llm_manager.core.browser_agent import BrowserAgent
+    from llm_manager.core.crawler_manager import CrawlerManager
+    from llm_manager.core.rag_manager import RAGManager
+    from llm_manager.core.semantic_cache import SemanticCacheManager
+
+if not LOW_MEMORY_MODE:
+    from llm_manager.core.browser_agent import BrowserAgent
+    from llm_manager.core.crawler_manager import CrawlerManager
+    from llm_manager.core.rag_manager import RAGManager
+    from llm_manager.core.semantic_cache import SemanticCacheManager
+else:
+    BrowserAgent = None
+    CrawlerManager = None
+    RAGManager = None
+    SemanticCacheManager = None
 
 # ─── Logging ──────────────────────────────────────────────────────────────────
 class JSONFormatter(logging.Formatter):
@@ -104,9 +126,12 @@ logger = logging.getLogger(__name__)
 async def lifespan(app: FastAPI):
     logger.info("Uygulama başlatılıyor...")
     try:
-        SemanticCacheManager.get_instance()
-        RAGManager.get_instance()
-        logger.info("Tüm bileşenler hazır.")
+        if LOW_MEMORY_MODE:
+            logger.info("Düşük bellek modu etkin: Browser, Crawl4AI, RAG, semantic cache ve Pipecat worker devre dışı.")
+        else:
+            SemanticCacheManager.get_instance()
+            RAGManager.get_instance()
+        logger.info("Tüm etkin bileşenler hazır.")
     except Exception as e:
         logger.error(f"Startup hatası: {e}")
     yield
@@ -141,10 +166,10 @@ router = Router(registry)
 SUPABASE_URL = os.environ.get("NEXT_PUBLIC_SUPABASE_URL", "")
 SUPABASE_KEY = os.environ.get("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", "")
 session_manager = SessionManager(supabase_url=SUPABASE_URL, supabase_key=SUPABASE_KEY)
-browser_agent = BrowserAgent()
+browser_agent = BrowserAgent() if BrowserAgent else None
 admin_manager = AdminManager(session_manager=session_manager, model_registry=registry)
 mem0_manager = Mem0Manager.get_instance()
-rag_manager = RAGManager.get_instance()
+rag_manager = RAGManager.get_instance() if RAGManager else None
 persona_manager = PersonaManager()
 
 # ─── Pydantic Models ───────────────────────────────────────────────────────────
@@ -245,8 +270,9 @@ async def health_check():
         "status": "ok",
         "version": "3.0.0",
         "components": {
-            "semantic_cache": SemanticCacheManager.get_instance().enabled if SemanticCacheManager._instance else False,
-            "rag": True,
+"semantic_cache": bool(SemanticCacheManager and SemanticCacheManager._instance and SemanticCacheManager.get_instance().enabled),
+            "rag": not LOW_MEMORY_MODE,
+            "low_memory_mode": LOW_MEMORY_MODE,
             "models_loaded": len(registry.list_models())
         }
     }
@@ -332,7 +358,7 @@ async def _build_context(request: ChatRequest, dict_messages: list, status_callb
             combined_context += mem_context + "\n\n"
 
     # RAG context
-    if request.use_rag:
+    if request.use_rag and rag_manager is not None:
         if status_callback:
             await status_callback("Kurumsal hafıza (RAG) taranıyor...")
         try:
@@ -342,6 +368,8 @@ async def _build_context(request: ChatRequest, dict_messages: list, status_callb
                 combined_context += rag_context + "\n\n"
         except Exception as e:
             logger.error(f"RAG sorgu hatası: {e}")
+    elif request.use_rag and LOW_MEMORY_MODE:
+        logger.info("RAG isteği düşük bellek modunda atlandı.")
 
     # URL crawling
     url_pattern = r'https?://[^\s<>()\[\]{}]+\b'
@@ -351,7 +379,7 @@ async def _build_context(request: ChatRequest, dict_messages: list, status_callb
     if urls_in_msg:
         if status_callback:
             await status_callback("Bağlantılar okunuyor (Web Scraping)...")
-    if urls_in_msg:
+    if urls_in_msg and CrawlerManager is not None:
         crawler = CrawlerManager.get_instance()
         try:
             crawled_data = await crawler.crawl_urls(urls_in_msg)
@@ -456,13 +484,14 @@ async def _apply_auto_triggers(dict_messages: list, request: ChatRequest, status
                 if urls_to_crawl:
                     if status_callback:
                         await status_callback("Bulunan bağlantılar derinlemesine inceleniyor...")
-                    crawler = CrawlerManager.get_instance()
-                    try:
-                        crawled_data = await crawler.crawl_urls(urls_to_crawl[:2])
-                        for url, markdown in crawled_data.items():
-                            search_context += f"\n--- {url} İçeriği ---\n{markdown[:4000]}\n---"
-                    except Exception as e:
-                        logger.error(f"Derin arama hatası: {e}")
+                    if CrawlerManager is not None:
+                        crawler = CrawlerManager.get_instance()
+                        try:
+                            crawled_data = await crawler.crawl_urls(urls_to_crawl[:2])
+                            for url, markdown in crawled_data.items():
+                                search_context += f"\n--- {url} İçeriği ---\n{markdown[:4000]}\n---"
+                        except Exception as e:
+                            logger.error(f"Derin arama hatası: {e}")
                 
                 metadata["sources"] = [{"title": r.get('title', ''), "url": r.get('href', '')} for r in results if r.get('href')]
                 last_user_msg["content"] = f"{search_context}\nSoru: {query}"
@@ -529,6 +558,11 @@ async def _generate_response(request: ChatRequest, dict_messages: list) -> str:
     last_user_msg = next((m for m in reversed(dict_messages) if m["role"] == "user"), None)
 
     if request.agent_mode:
+        if browser_agent is None:
+            raise HTTPException(
+                status_code=503,
+                detail="Tarayıcı ajanı düşük bellek modunda devre dışı. Bu özellik daha yüksek bellekli bir instance gerektirir.",
+            )
         return await browser_agent.run(last_user_msg["content"] if last_user_msg else "")
     else:
         loop = asyncio.get_running_loop()
@@ -668,8 +702,10 @@ async def chat(request: Request, payload: ChatRequest, background_tasks: Backgro
         if not response_text or not response_text.strip():
             response_text = "🚨 **HATA:** Model boş cevap döndürdü. Context penceresi aşılmış olabilir."
 
-        # Session management
-        if request.session_id:
+        # Session management. Guests may use cloud chat and voice without Supabase persistence.
+        if user_id.startswith("guest_"):
+            session_id = request.session_id or f"guest_sess_{uuid.uuid4().hex[:8]}"
+        elif request.session_id:
             session_id = request.session_id
             if not session_manager.add_interaction(session_id, last_user_content, response_text, user_id=user_id, model_name=request.model_name, access_token=access_token):
                 raise HTTPException(status_code=404, detail="Oturum bulunamadı veya seçili modele ait değil.")
@@ -677,11 +713,11 @@ async def chat(request: Request, payload: ChatRequest, background_tasks: Backgro
             title = last_user_content[:40] + "..." if len(last_user_content) > 40 else last_user_content
             if not title.strip():
                 title = "Yeni Sohbet"
-            
+
             session_model = request.model_name
             if request.is_council_mode and request.judge_model:
                 session_model = "Council: " + request.judge_model
-                
+
             session_id = session_manager.create_session(session_model, title, last_user_content, response_text, user_id=user_id, access_token=access_token)
             if not session_id:
                 raise HTTPException(status_code=503, detail="Oturum kaydedilemedi.")
@@ -787,6 +823,7 @@ async def chat_stream(request: Request, payload: ChatRequest, background_tasks: 
                 return # End stream generator for council mode
 
             is_cacheable = (
+                not LOW_MEMORY_MODE and
                 not request.agent_mode and
                 not request.image_mode and
                 not request.web_search and
@@ -841,7 +878,7 @@ async def chat_stream(request: Request, payload: ChatRequest, background_tasks: 
                             yield f"data: {json.dumps({'chunk': chunk, 'done': False})}\n\n"
                             await asyncio.sleep(0.01)
                         
-                if is_cacheable and last_user_content and full_response:
+                if is_cacheable and last_user_content and full_response and SemanticCacheManager is not None:
                     background_tasks.add_task(
                         SemanticCacheManager.get_instance().add_to_cache,
                         last_user_content,
@@ -898,6 +935,8 @@ async def chat_stream(request: Request, payload: ChatRequest, background_tasks: 
 @limiter.limit("5/minute")
 async def rag_upload(request: Request, file: UploadFile = File(...)):
     """Upload and ingest a document into the RAG knowledge base."""
+    if rag_manager is None:
+        raise HTTPException(status_code=503, detail="RAG düşük bellek modunda devre dışı.")
     user_id, access_token = _session_identity(request)
     content = await _read_upload_limited(file)
     if len(content) > 10 * 1024 * 1024:  # 10MB limit
@@ -913,6 +952,8 @@ async def rag_upload(request: Request, file: UploadFile = File(...)):
 @app.get("/api/rag/documents")
 def rag_list(request: Request):
     """List uploaded documents for a user."""
+    if rag_manager is None:
+        raise HTTPException(status_code=503, detail="RAG düşük bellek modunda devre dışı.")
     user_id, _ = _session_identity(request)
     return {"documents": rag_manager.list_documents(user_id=user_id)}
 
@@ -920,6 +961,8 @@ def rag_list(request: Request):
 @app.delete("/api/rag/documents/{doc_id}")
 def rag_delete(request: Request, doc_id: str):
     """Delete a document from the knowledge base."""
+    if rag_manager is None:
+        raise HTTPException(status_code=503, detail="RAG düşük bellek modunda devre dışı.")
     user_id, _ = _session_identity(request)
     if rag_manager.delete_document(doc_id, user_id=user_id):
         return {"status": "deleted", "doc_id": doc_id}
@@ -930,7 +973,26 @@ voice_bot_processes: dict[str, subprocess.Popen] = {}
 @app.get("/api/voice/token")
 @limiter.limit("10/minute")
 def get_voice_token(request: Request):
-    """Create user and agent tokens and start one Pipecat worker per room."""
+    """Create LiveKit credentials or select the mobile-friendly HTTP voice flow."""
+    if LOW_MEMORY_MODE or MAX_ACTIVE_VOICE_BOTS <= 0:
+        return {
+            "mode": "http",
+            "reason": "Düşük bellek modu: iPhone uyumlu HTTP ses akışı kullanılacak.",
+        }
+
+    active_bots = {
+        room: process
+        for room, process in voice_bot_processes.items()
+        if process.poll() is None
+    }
+    voice_bot_processes.clear()
+    voice_bot_processes.update(active_bots)
+    if len(active_bots) >= MAX_ACTIVE_VOICE_BOTS:
+        raise HTTPException(
+            status_code=429,
+            detail="Sesli asistan kapasitesi dolu. Lütfen birkaç saniye sonra tekrar deneyin.",
+        )
+
     user_id, _ = _session_identity(request)
     voice_id = uuid.uuid4().hex[:16]
     room_name = f"lumina-voice-{voice_id}"

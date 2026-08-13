@@ -15,6 +15,7 @@ import { Mic, MicOff, PhoneOff, Loader2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { useStore } from '@/store'
 import { supabase } from '@/lib/supabase'
+import HttpVoiceRoom from './HttpVoiceRoom'
 
 interface VoiceRoomProps {
   onClose: () => void
@@ -23,6 +24,7 @@ interface VoiceRoomProps {
 export default function VoiceRoom({ onClose }: VoiceRoomProps) {
   const [token, setToken] = useState<string | null>(null)
   const [url, setUrl] = useState<string | null>(null)
+  const [mode, setMode] = useState<'loading' | 'livekit' | 'http'>('loading')
   const { selectedModel } = useStore()
 
   useEffect(() => {
@@ -43,12 +45,17 @@ export default function VoiceRoom({ onClose }: VoiceRoomProps) {
         if (!response.ok) {
           throw new Error(data.detail || `Sesli asistan başlatılamadı (${response.status})`)
         }
+        if (data.mode === 'http') {
+          if (!cancelled) setMode('http')
+          return
+        }
         if (!data.token || !data.url) {
-          throw new Error("LiveKit token yanıtı eksik")
+          throw new Error('LiveKit token yanıtı eksik')
         }
         if (!cancelled) {
           setToken(data.token)
           setUrl(data.url)
+          setMode('livekit')
         }
       } catch (error) {
         if (cancelled) return
@@ -64,7 +71,11 @@ export default function VoiceRoom({ onClose }: VoiceRoomProps) {
     }
   }, [onClose])
 
-  if (!token || !url) {
+  if (mode === 'http') {
+    return <HttpVoiceRoom onClose={onClose} model={selectedModel || 'gemini/gemini-2.5-flash'} />
+  }
+
+  if (mode === 'loading' || !token || !url) {
     return (
       <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-md">
         <div className="flex flex-col items-center gap-4 text-white">
