@@ -87,7 +87,6 @@ const useAIChatStreamHandler = () => {
         const currentPersonaObj = personasList.find(p => p.id === persona)
         const sysPrompt = currentPersonaObj?.system_prompt || undefined
 
-        const attachedImagesStore = useStore.getState().attachedImages
         const attachedImagesPayload = attachedImagesStore.length > 0 ? attachedImagesStore.map(img => img.dataUrl) : undefined
 
         const requestData = {

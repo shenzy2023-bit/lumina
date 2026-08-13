@@ -59,13 +59,13 @@ const ChatInput = () => {
       finalMessage = `${filesContext}\n\n${promptText}`
     }
 
+    setAttachedFiles([])
+    setAttachedImages([])
+
     try {
       await handleStreamResponse(finalMessage)
     } catch (error) {
       toast.error(`Error: ${error instanceof Error ? error.message : String(error)}`)
-    } finally {
-      setAttachedFiles([])
-      setAttachedImages([])
     }
   }
 
@@ -165,15 +165,26 @@ const ChatInput = () => {
     const items = e.clipboardData?.items
     if (!items) return
 
+    let handledFile = false
     Array.from(items).forEach(item => {
       if (item.type.indexOf('image/') !== -1) {
         const file = item.getAsFile()
-        if (file) handleImageFile(file)
+        if (file) {
+          handleImageFile(file)
+          handledFile = true
+        }
       } else if (item.kind === 'file') {
         const file = item.getAsFile()
-        if (file) handleTextFile(file)
+        if (file) {
+          handleTextFile(file)
+          handledFile = true
+        }
       }
     })
+
+    if (handledFile) {
+      e.preventDefault()
+    }
   }
 
   const handleDrop = (e: React.DragEvent) => {
@@ -265,7 +276,6 @@ const ChatInput = () => {
   return (
     <div 
       className="relative mx-auto mb-1 flex w-full max-w-3xl flex-col items-center justify-center font-geist"
-      onPaste={handlePaste}
       onDrop={handleDrop}
       onDragOver={handleDragOver}
     >
@@ -347,6 +357,7 @@ const ChatInput = () => {
                   handleSubmit()
                 }
               }}
+              onPaste={handlePaste}
               className="w-full border border-accent bg-primaryAccent px-4 text-base text-primary focus:border-accent"
               disabled={isStreaming}
               ref={chatInputRef}
