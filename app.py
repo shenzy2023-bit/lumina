@@ -1,4 +1,7 @@
 import os
+from dotenv import load_dotenv
+
+load_dotenv(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env"), override=False)
 import sys
 os.environ["PYTHONIOENCODING"] = "utf-8"
 os.environ["PYTHONUTF8"] = "1"
@@ -928,8 +931,9 @@ voice_bot_processes: dict[str, subprocess.Popen] = {}
 @limiter.limit("10/minute")
 def get_voice_token(request: Request):
     """Create user and agent tokens and start one Pipecat worker per room."""
-    _user_id, session_id = _session_identity(request)
-    room_name = f"room-{session_id}"
+    user_id, _ = _session_identity(request)
+    voice_id = uuid.uuid4().hex[:16]
+    room_name = f"lumina-voice-{voice_id}"
     livekit_url = os.getenv("LIVEKIT_URL", "").strip()
     api_key = os.getenv("LIVEKIT_API_KEY", "").strip()
     api_secret = os.getenv("LIVEKIT_API_SECRET", "").strip()
@@ -941,7 +945,7 @@ def get_voice_token(request: Request):
         raise HTTPException(status_code=503, detail="LiveKit SDK kurulu değil.") from exc
     try:
         user_token = (api.AccessToken(api_key, api_secret)
-                      .with_identity(f"user-{session_id}")
+                      .with_identity(f"user-{voice_id}")
                       .with_name("User")
                       .with_grants(api.VideoGrants(room_join=True, room=room_name, can_publish=True, can_subscribe=True, can_publish_data=True))
                       .to_jwt())
@@ -962,7 +966,7 @@ def get_voice_token(request: Request):
             bot_env["LIVEKIT_API_KEY"] = api_key
             bot_env["LIVEKIT_API_SECRET"] = api_secret
             voice_bot_processes[room_name] = subprocess.Popen(
-                [sys.executable, bot_script, "--room", room_name, "--session", session_id, "--token", bot_token],
+                [sys.executable, bot_script, "--room", room_name, "--session", voice_id, "--token", bot_token],
                 env=bot_env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )

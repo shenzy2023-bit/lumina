@@ -95,30 +95,54 @@ export default function VoiceRoom({ onClose }: VoiceRoomProps) {
   )
 }
 
-function VoiceAssistantUI({ onClose, model }: { onClose: () => void, model: string }) {
+function VoiceAssistantUI({ onClose, model }: { onClose: () => void; model: string }) {
   const { state, audioTrack } = useVoiceAssistant()
   const room = useRoomContext()
   const connectionState = useConnectionState()
-  const [isMuted, setIsMuted] = useState(false)
+  const { localParticipant, isMicrophoneEnabled, lastMicrophoneError } = useLocalParticipant()
+  const isMuted = !isMicrophoneEnabled
 
-  const toggleMute = useCallback(() => {
-    room.localParticipant.setMicrophoneEnabled(isMuted)
-    setIsMuted(!isMuted)
-  }, [room, isMuted])
+  useEffect(() => {
+    if (connectionState !== ConnectionState.Connected || isMicrophoneEnabled) {
+      return
+    }
 
-  /* eslint-disable @typescript-eslint/no-explicit-any */
-  const userTrackRef = {
-    participant: room.localParticipant,
-    source: Track.Source.Microphone
-  } as any
-  /* eslint-enable @typescript-eslint/no-explicit-any */
+    let cancelled = false
+    void localParticipant.setMicrophoneEnabled(true).catch((error) => {
+      if (!cancelled) {
+        toast.error(error instanceof Error ? error.message : 'Mikrofon açılamadı')
+      }
+    })
 
+    return () => {
+      cancelled = true
+    }
+  }, [connectionState, isMicrophoneEnabled, localParticipant])
+
+  useEffect(() => {
+    if (lastMicrophoneError) {
+      toast.error(lastMicrophoneError.message || 'Mikrofon kullanılamıyor')
+    }
+  }, [lastMicrophoneError])
+
+  const toggleMute = useCallback(async () => {
+    try {
+      await localParticipant.setMicrophoneEnabled(!isMicrophoneEnabled)
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Mikrofon durumu değiştirilemedi')
+    }
+  }, [isMicrophoneEnabled, localParticipant])
 
   const endCall = useCallback(() => {
     room.disconnect()
   }, [room])
 
   let statusText = 'Bağlanıyor...'
+
+  const userTrackRef = {
+    participant: localParticipant,
+    source: Track.Source.Microphone
+  }
   if (connectionState === ConnectionState.Connected) {
     switch (state) {
       case 'listening':

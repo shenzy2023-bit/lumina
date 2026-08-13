@@ -7,7 +7,7 @@ import asyncio
 import os
 
 from dotenv import load_dotenv
-from pipecat.frames.frames import EndFrame, LLMMessagesAppendFrame
+from pipecat.frames.frames import EndFrame, LLMRunFrame, LLMMessagesAppendFrame
 from pipecat.pipeline.pipeline import Pipeline
 from pipecat.pipeline.runner import PipelineRunner
 from pipecat.pipeline.task import PipelineParams, PipelineTask
@@ -105,7 +105,8 @@ async def main(room_name: str, session_id: str, token: str) -> None:
                             "content": "Kullanıcı odaya katıldı. Kısa bir selam ver ve nasıl yardımcı olabileceğini sor.",
                         }
                     ]
-                )
+                ),
+                LLMRunFrame(),
             ]
         )
 
