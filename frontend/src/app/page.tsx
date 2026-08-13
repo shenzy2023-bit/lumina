@@ -1,9 +1,11 @@
 'use client'
+
 import Sidebar from '@/components/chat/Sidebar/Sidebar'
 import { ChatArea } from '@/components/chat/ChatArea'
 import { Suspense, useEffect } from 'react'
 import { useAuth } from '@/hooks/useAuth'
 import { useRouter } from 'next/navigation'
+import { LoaderCircle, Sparkles } from 'lucide-react'
 
 export default function Home() {
   const { user, loading } = useAuth()
@@ -17,25 +19,49 @@ export default function Home() {
 
   if (loading) {
     return (
-      <div className="flex flex-col h-screen items-center justify-center bg-gray-950 text-white">
-        <p className="mb-4 text-xl font-semibold">Yükleniyor...</p>
-        <p className="text-sm text-gray-500 mb-6">Sunucuya bağlanılıyor, lütfen bekleyin.</p>
-        <button 
-          onClick={() => router.push('/login')} 
-          className="px-4 py-2 bg-blue-600 hover:bg-blue-700 rounded transition-colors text-sm"
-        >
-          Eğer takılı kaldıysa buraya tıklayarak giriş yapabilirsiniz
-        </button>
-      </div>
-    );
+      <main className="relative flex min-h-[100dvh] items-center justify-center overflow-hidden bg-background px-6 text-white">
+        <div
+          className="lumina-grid pointer-events-none absolute inset-0 opacity-50"
+          aria-hidden="true"
+        />
+        <div className="relative z-10 flex max-w-sm flex-col items-center text-center">
+          <div className="mb-6 flex h-14 w-14 items-center justify-center rounded-2xl bg-brand text-white shadow-xl shadow-brand/20">
+            <Sparkles className="h-6 w-6" aria-hidden="true" />
+          </div>
+          <LoaderCircle
+            className="mb-4 h-5 w-5 animate-spin text-brand"
+            aria-label="Yükleniyor"
+          />
+          <p className="text-lg font-semibold tracking-tight">
+            Çalışma alanınız hazırlanıyor
+          </p>
+          <p className="mt-2 text-sm leading-6 text-secondary">
+            Güvenli bağlantı kuruluyor, lütfen birkaç saniye bekleyin.
+          </p>
+          <button
+            type="button"
+            onClick={() => router.push('/login')}
+            className="mt-6 text-xs font-medium text-muted underline decoration-brand/50 underline-offset-4 transition-colors hover:text-brand"
+          >
+            Giriş ekranına dön
+          </button>
+        </div>
+      </main>
+    )
   }
 
   if (!user) {
-    return null;
+    return null
   }
 
   return (
-    <Suspense fallback={<div>Loading...</div>}>
+    <Suspense
+      fallback={
+        <main className="flex min-h-[100dvh] items-center justify-center bg-background text-sm text-secondary">
+          Yükleniyor...
+        </main>
+      }
+    >
       <div className="flex h-[100dvh] w-full overflow-hidden bg-background/80">
         <Sidebar />
         <ChatArea />

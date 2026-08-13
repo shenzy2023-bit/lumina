@@ -1,4 +1,5 @@
 'use client'
+/* eslint-disable @next/next/no-img-element -- Local data URLs are used for immediate attachment previews. */
 import React, { useState } from 'react'
 import { toast } from 'sonner'
 import { TextArea } from '@/components/ui/textarea'
@@ -10,13 +11,20 @@ import type { IconType } from '@/components/ui/icon/types'
 import VoiceControls from './VoiceControls'
 
 const ChatInput = () => {
-  const { 
-    chatInputRef, attachedFiles, setAttachedFiles,
-    attachedImages, setAttachedImages,
-    isFastMode, setIsFastMode,
-    isWebSearch, setIsWebSearch,
-    isImageMode, setIsImageMode,
-    isCouncilMode, setIsCouncilMode,
+  const {
+    chatInputRef,
+    attachedFiles,
+    setAttachedFiles,
+    attachedImages,
+    setAttachedImages,
+    isFastMode,
+    setIsFastMode,
+    isWebSearch,
+    setIsWebSearch,
+    isImageMode,
+    setIsImageMode,
+    isCouncilMode,
+    setIsCouncilMode,
     messages
   } = useStore()
   const fileInputRef = React.useRef<HTMLInputElement>(null)
@@ -40,12 +48,23 @@ const ChatInput = () => {
   const isStreaming = useStore((state) => state.isStreaming)
 
   // Last assistant message for TTS auto-speak
-  const lastAssistantMessage = [...messages].reverse().find(
-    m => m.role === 'agent' && m.content && m.content !== '...' && m.content !== ''
-  )
+  const lastAssistantMessage = [...messages]
+    .reverse()
+    .find(
+      (m) =>
+        m.role === 'agent' &&
+        m.content &&
+        m.content !== '...' &&
+        m.content !== ''
+    )
 
   const handleSubmit = async () => {
-    if (!inputMessage.trim() && attachedFiles.length === 0 && attachedImages.length === 0) return
+    if (
+      !inputMessage.trim() &&
+      attachedFiles.length === 0 &&
+      attachedImages.length === 0
+    )
+      return
     const currentMessage = inputMessage
     setInputMessage('')
 
@@ -54,7 +73,8 @@ const ChatInput = () => {
       const filesContext = attachedFiles
         .map((f) => `[Dosya: ${f.name}]\n\`\`\`\n${f.content}\n\`\`\``)
         .join('\n\n')
-      const promptText = currentMessage.trim() || 'Lütfen ekteki dosyayı incele.'
+      const promptText =
+        currentMessage.trim() || 'Lütfen ekteki dosyayı incele.'
       finalMessage = `${filesContext}\n\n${promptText}`
     }
 
@@ -64,17 +84,42 @@ const ChatInput = () => {
     try {
       await handleStreamResponse(finalMessage)
     } catch (error) {
-      toast.error(`Error: ${error instanceof Error ? error.message : String(error)}`)
+      toast.error(
+        `Error: ${error instanceof Error ? error.message : String(error)}`
+      )
     }
   }
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     if (file) {
-      const validExtensions = ['.txt', '.md', '.json', '.js', '.ts', '.tsx', '.jsx', '.html', '.css', '.py', '.csv', '.xml', '.pdf', '.xlsx']
-      const isValidType = file.type.startsWith('text/') || file.type.includes('json') || file.type.includes('xml') || file.type === 'application/pdf' || file.type.includes('spreadsheet') || file.type.includes('excel')
-      const hasValidExt = validExtensions.some(ext => file.name.toLowerCase().endsWith(ext))
-      
+      const validExtensions = [
+        '.txt',
+        '.md',
+        '.json',
+        '.js',
+        '.ts',
+        '.tsx',
+        '.jsx',
+        '.html',
+        '.css',
+        '.py',
+        '.csv',
+        '.xml',
+        '.pdf',
+        '.xlsx'
+      ]
+      const isValidType =
+        file.type.startsWith('text/') ||
+        file.type.includes('json') ||
+        file.type.includes('xml') ||
+        file.type === 'application/pdf' ||
+        file.type.includes('spreadsheet') ||
+        file.type.includes('excel')
+      const hasValidExt = validExtensions.some((ext) =>
+        file.name.toLowerCase().endsWith(ext)
+      )
+
       if (!isValidType && !hasValidExt) {
         toast.error('Desteklenmeyen dosya türü.')
         e.target.value = ''
@@ -86,28 +131,36 @@ const ChatInput = () => {
         return
       }
 
-      if (file.name.toLowerCase().endsWith('.xlsx') || file.name.toLowerCase().endsWith('.csv')) {
-        const formData = new FormData();
-        formData.append('file', file);
+      if (
+        file.name.toLowerCase().endsWith('.xlsx') ||
+        file.name.toLowerCase().endsWith('.csv')
+      ) {
+        const formData = new FormData()
+        formData.append('file', file)
         toast.promise(
           fetch('/api/analyze/spreadsheet', {
             method: 'POST',
             body: formData
-          }).then(res => {
-            if (!res.ok) throw new Error('Analiz başarısız');
-            return res.json();
-          }).then(data => {
-            const content = `Tablo Analizi: \n\`\`\`json\n${JSON.stringify(data.summary, null, 2)}\n\`\`\``;
-            setAttachedFiles((prev) => [...prev, { name: file.name, content }]);
-          }),
+          })
+            .then((res) => {
+              if (!res.ok) throw new Error('Analiz başarısız')
+              return res.json()
+            })
+            .then((data) => {
+              const content = `Tablo Analizi: \n\`\`\`json\n${JSON.stringify(data.summary, null, 2)}\n\`\`\``
+              setAttachedFiles((prev) => [
+                ...prev,
+                { name: file.name, content }
+              ])
+            }),
           {
             loading: `${file.name} analiz ediliyor...`,
             success: `${file.name} analizi tamamlandı.`,
             error: `${file.name} analizi başarısız oldu.`
           }
-        );
-        e.target.value = '';
-        return;
+        )
+        e.target.value = ''
+        return
       }
 
       const reader = new FileReader()
@@ -117,7 +170,7 @@ const ChatInput = () => {
         toast.success(`${file.name} eklendi.`)
       }
       reader.onerror = () => toast.error('Dosya okunamadı.')
-      
+
       if (file.type === 'application/pdf' || file.name.endsWith('.pdf')) {
         reader.readAsDataURL(file)
       } else {
@@ -134,7 +187,7 @@ const ChatInput = () => {
   const handleImageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files
     if (!files || files.length === 0) return
-    
+
     Array.from(files).forEach((file) => {
       if (!file.type.startsWith('image/')) {
         toast.error(`${file.name} geçerli bir resim değil.`)
@@ -144,7 +197,7 @@ const ChatInput = () => {
         toast.error(`${file.name} boyutu çok büyük (Maks 5MB).`)
         return
       }
-      
+
       const reader = new FileReader()
       reader.onload = (event) => {
         const dataUrl = event.target?.result as string
@@ -165,7 +218,7 @@ const ChatInput = () => {
     if (!items) return
 
     let handledFile = false
-    Array.from(items).forEach(item => {
+    Array.from(items).forEach((item) => {
       if (item.type.indexOf('image/') !== -1) {
         const file = item.getAsFile()
         if (file) {
@@ -192,7 +245,7 @@ const ChatInput = () => {
     const files = e.dataTransfer.files
     if (!files || files.length === 0) return
 
-    Array.from(files).forEach(file => {
+    Array.from(files).forEach((file) => {
       if (file.type.indexOf('image/') !== -1) {
         handleImageFile(file)
       } else {
@@ -207,10 +260,33 @@ const ChatInput = () => {
   }
 
   const handleTextFile = (file: File) => {
-    const validExtensions = ['.txt', '.md', '.json', '.js', '.ts', '.tsx', '.jsx', '.html', '.css', '.py', '.csv', '.xml', '.pdf', '.xlsx']
-    const isValidType = file.type.startsWith('text/') || file.type.includes('json') || file.type.includes('xml') || file.type === 'application/pdf' || file.type.includes('spreadsheet') || file.type.includes('excel')
-    const hasValidExt = validExtensions.some(ext => file.name.toLowerCase().endsWith(ext))
-    
+    const validExtensions = [
+      '.txt',
+      '.md',
+      '.json',
+      '.js',
+      '.ts',
+      '.tsx',
+      '.jsx',
+      '.html',
+      '.css',
+      '.py',
+      '.csv',
+      '.xml',
+      '.pdf',
+      '.xlsx'
+    ]
+    const isValidType =
+      file.type.startsWith('text/') ||
+      file.type.includes('json') ||
+      file.type.includes('xml') ||
+      file.type === 'application/pdf' ||
+      file.type.includes('spreadsheet') ||
+      file.type.includes('excel')
+    const hasValidExt = validExtensions.some((ext) =>
+      file.name.toLowerCase().endsWith(ext)
+    )
+
     if (!isValidType && !hasValidExt) {
       toast.error(`${file.name}: Desteklenmeyen dosya türü.`)
       return
@@ -220,26 +296,31 @@ const ChatInput = () => {
       return
     }
 
-    if (file.name.toLowerCase().endsWith('.xlsx') || file.name.toLowerCase().endsWith('.csv')) {
-      const formData = new FormData();
-      formData.append('file', file);
+    if (
+      file.name.toLowerCase().endsWith('.xlsx') ||
+      file.name.toLowerCase().endsWith('.csv')
+    ) {
+      const formData = new FormData()
+      formData.append('file', file)
       toast.promise(
         fetch('/api/analyze/spreadsheet', {
           method: 'POST',
           body: formData
-        }).then(res => {
-          if (!res.ok) throw new Error('Analiz başarısız');
-          return res.json();
-        }).then(data => {
-          const content = `Tablo Analizi: \n\`\`\`json\n${JSON.stringify(data.summary, null, 2)}\n\`\`\``;
-          setAttachedFiles((prev) => [...prev, { name: file.name, content }]);
-        }),
+        })
+          .then((res) => {
+            if (!res.ok) throw new Error('Analiz başarısız')
+            return res.json()
+          })
+          .then((data) => {
+            const content = `Tablo Analizi: \n\`\`\`json\n${JSON.stringify(data.summary, null, 2)}\n\`\`\``
+            setAttachedFiles((prev) => [...prev, { name: file.name, content }])
+          }),
         {
           loading: `${file.name} analiz ediliyor...`,
           success: `${file.name} analizi tamamlandı.`,
           error: `${file.name} analizi başarısız oldu.`
         }
-      );
+      )
       return
     }
 
@@ -250,7 +331,7 @@ const ChatInput = () => {
       toast.success(`${file.name} eklendi.`)
     }
     reader.onerror = () => toast.error(`${file.name}: Dosya okunamadı.`)
-    
+
     if (file.type === 'application/pdf' || file.name.endsWith('.pdf')) {
       reader.readAsDataURL(file)
     } else {
@@ -273,7 +354,7 @@ const ChatInput = () => {
   }
 
   return (
-    <div 
+    <div
       className="relative mx-auto mb-1 flex w-full max-w-3xl flex-col items-center justify-center font-geist"
       onDrop={handleDrop}
       onDragOver={handleDragOver}
@@ -282,10 +363,16 @@ const ChatInput = () => {
       {attachedFiles.length > 0 && (
         <div className="flex w-full flex-wrap gap-2 pb-2 pl-14 pr-14">
           {attachedFiles.map((file, idx) => (
-            <div key={idx} className="flex items-center gap-1 rounded-md bg-accent/50 px-3 py-1.5 text-xs font-medium text-primary">
+            <div
+              key={idx}
+              className="flex items-center gap-1 rounded-md bg-accent/50 px-3 py-1.5 text-xs font-medium text-primary"
+            >
               <Icon type="document" size="xs" />
               <span className="max-w-[150px] truncate">{file.name}</span>
-              <button onClick={() => removeFile(idx)} className="ml-1 rounded-full p-0.5 hover:bg-background hover:text-red-400">
+              <button
+                onClick={() => removeFile(idx)}
+                className="ml-1 rounded-full p-0.5 hover:bg-background hover:text-red-400"
+              >
                 <Icon type="x" size="xs" />
               </button>
             </div>
@@ -297,75 +384,147 @@ const ChatInput = () => {
       {attachedImages.length > 0 && (
         <div className="flex w-full flex-wrap gap-2 pb-2 pl-14 pr-14">
           {attachedImages.map((img, idx) => (
-            <div key={idx} className="relative w-16 h-16 rounded-md overflow-hidden border border-accent">
-              <img src={img.dataUrl} alt={img.name} className="object-cover w-full h-full" />
-              <button 
-                onClick={() => removeImage(idx)} 
-                className="absolute top-0.5 right-0.5 rounded-full bg-background/80 p-0.5 hover:text-red-400">
+            <div
+              key={idx}
+              className="relative h-16 w-16 overflow-hidden rounded-md border border-accent"
+            >
+              <img
+                src={img.dataUrl}
+                alt={img.name}
+                className="h-full w-full object-cover"
+              />
+              <button
+                onClick={() => removeImage(idx)}
+                className="touch-target absolute right-1 top-1 flex h-7 w-7 items-center justify-center rounded-full bg-background/90 text-muted hover:text-red-300"
+              >
                 <Icon type="x" size="xs" />
               </button>
             </div>
           ))}
         </div>
       )}
-      
-      <div className="flex w-full items-end justify-center gap-x-2">
-        <input type="file" ref={fileInputRef} onChange={handleFileChange} className="hidden"
-          accept=".txt,.md,.json,.js,.ts,.tsx,.jsx,.html,.css,.py,.csv,.xml,.pdf,text/*,application/pdf" />
-        <input type="file" ref={imageInputRef} onChange={handleImageChange} className="hidden"
-          accept="image/jpeg,image/png,image/gif,image/webp" multiple />
 
-        <div className="flex flex-col w-full gap-2">
+      <div className="lumina-card flex w-full items-end justify-center gap-x-2 p-2 sm:p-2.5">
+        <input
+          type="file"
+          ref={fileInputRef}
+          onChange={handleFileChange}
+          className="hidden"
+          accept=".txt,.md,.json,.js,.ts,.tsx,.jsx,.html,.css,.py,.csv,.xml,.pdf,text/*,application/pdf"
+        />
+        <input
+          type="file"
+          ref={imageInputRef}
+          onChange={handleImageChange}
+          className="hidden"
+          accept="image/jpeg,image/png,image/gif,image/webp"
+          multiple
+        />
+
+        <div className="flex w-full flex-col gap-2">
           {/* Plugin Toggles */}
-          <div className="flex w-full flex-wrap gap-2 px-4">
+          <div className="flex w-full flex-wrap gap-1.5 px-1">
             {[
-              { key: 'fast', label: 'Hızlı', icon: 'zap', state: isFastMode, toggle: () => setIsFastMode(!isFastMode) },
-              { key: 'web', label: 'İnternette Ara', icon: 'globe', state: isWebSearch, toggle: () => setIsWebSearch(!isWebSearch) },
-              { key: 'img', label: 'Görüntü Üret', icon: 'image', state: isImageMode, toggle: () => setIsImageMode(!isImageMode) },
-              { key: 'agent', label: 'Agent', icon: 'bot', state: isAgentMode, toggle: () => setIsAgentMode(!isAgentMode) },
-              { key: 'council', label: 'Konsey', icon: 'users', state: isCouncilMode, toggle: () => setIsCouncilMode(!isCouncilMode) },
+              {
+                key: 'fast',
+                label: 'Hızlı',
+                icon: 'zap',
+                state: isFastMode,
+                toggle: () => setIsFastMode(!isFastMode)
+              },
+              {
+                key: 'web',
+                label: 'İnternette Ara',
+                icon: 'globe',
+                state: isWebSearch,
+                toggle: () => setIsWebSearch(!isWebSearch)
+              },
+              {
+                key: 'img',
+                label: 'Görüntü Üret',
+                icon: 'image',
+                state: isImageMode,
+                toggle: () => setIsImageMode(!isImageMode)
+              },
+              {
+                key: 'agent',
+                label: 'Agent',
+                icon: 'bot',
+                state: isAgentMode,
+                toggle: () => setIsAgentMode(!isAgentMode)
+              },
+              {
+                key: 'council',
+                label: 'Konsey',
+                icon: 'users',
+                state: isCouncilMode,
+                toggle: () => setIsCouncilMode(!isCouncilMode)
+              }
             ].map(({ key, label, icon, state, toggle }) => (
-              <Button key={key} variant="ghost" size="sm" onClick={toggle}
-                className={`rounded-full px-3 py-1 text-xs font-medium transition-colors ${
-                  state ? 'bg-primary text-primaryAccent' : 'bg-accent text-muted-foreground hover:bg-accent/80 hover:text-primary'
-                }`}>
-              <Icon type={icon as IconType} size="xxs" className="mr-1.5" />{label}
+              <Button
+                key={key}
+                variant="ghost"
+                size="sm"
+                onClick={toggle}
+                className={`touch-target min-h-9 rounded-full px-3 py-1 text-xs font-medium transition-colors ${
+                  state
+                    ? 'bg-brand text-white shadow-sm shadow-brand/20'
+                    : 'bg-white/[0.05] text-secondary hover:bg-brand/[0.1] hover:text-white'
+                }`}
+              >
+                <Icon type={icon as IconType} size="xxs" className="mr-1.5" />
+                {label}
               </Button>
             ))}
           </div>
 
           <div className="flex w-full items-end gap-2">
-            <div className="flex flex-col gap-1 mb-1">
-              <Button onClick={() => fileInputRef.current?.click()} size="icon" variant="ghost"
-                className="rounded-xl p-2 text-muted-foreground hover:bg-accent/50 hover:text-primary transition-colors">
+            <div className="mb-1 flex flex-col gap-1">
+              <Button
+                onClick={() => fileInputRef.current?.click()}
+                size="icon"
+                variant="ghost"
+                className="touch-target rounded-xl text-muted hover:bg-brand/[0.1] hover:text-brand"
+              >
                 <Icon type="paperclip" size="sm" />
               </Button>
-              <Button onClick={() => imageInputRef.current?.click()} size="icon" variant="ghost"
-                className="rounded-xl p-2 text-muted-foreground hover:bg-accent/50 hover:text-primary transition-colors">
+              <Button
+                onClick={() => imageInputRef.current?.click()}
+                size="icon"
+                variant="ghost"
+                className="touch-target rounded-xl text-muted hover:bg-brand/[0.1] hover:text-brand"
+              >
                 <Icon type="image" size="sm" />
               </Button>
             </div>
 
             <TextArea
-              placeholder="Ask anything…"
+              placeholder="Nasıl yardımcı olabilirim?"
               value={inputMessage}
               onChange={(e) => setInputMessage(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.nativeEvent.isComposing && !e.shiftKey && !isStreaming) {
+                if (
+                  e.key === 'Enter' &&
+                  !e.nativeEvent.isComposing &&
+                  !e.shiftKey &&
+                  !isStreaming
+                ) {
                   e.preventDefault()
                   handleSubmit()
                 }
               }}
               onPaste={handlePaste}
-              className="w-full border border-accent bg-primaryAccent px-4 text-base text-primary focus:border-accent"
+              className="min-h-11 w-full rounded-2xl border-white/[0.1] bg-background/70 px-4 text-base text-white shadow-inner shadow-black/10 focus:border-brand/60 focus:ring-2 focus:ring-brand/20"
               disabled={isStreaming}
               ref={chatInputRef}
             />
 
-            <div className="flex shrink-0 gap-1 mb-1">
+            <div className="mb-1 flex shrink-0 gap-1">
               {/* Voice Controls (STT mic + TTS speaker) */}
               <VoiceControls
-                onTranscript={(text) => setInputMessage(prev => prev ? `${prev} ${text}` : text)}
+                onTranscript={(text) =>
+                  setInputMessage((prev) => (prev ? `${prev} ${text}` : text))
+                }
                 textToSpeak={lastAssistantMessage?.content}
                 isStreaming={isStreaming}
                 onAutoSubmit={handleSubmit}
@@ -373,14 +532,27 @@ const ChatInput = () => {
 
               {/* Send / Stop */}
               {isStreaming ? (
-                <Button onClick={cancelStream} size="icon" variant="outline"
-                  className="rounded-xl p-5 border-red-500/50 text-red-400 hover:bg-red-500/10" title="Yanıtı durdur">
+                <Button
+                  onClick={cancelStream}
+                  size="icon"
+                  variant="outline"
+                  className="touch-target h-11 w-11 rounded-xl border-red-400/40 p-0 text-red-300 hover:bg-red-400/10"
+                  title="Yanıtı durdur"
+                >
                   <Icon type="x" />
                 </Button>
               ) : (
-                <Button onClick={handleSubmit}
-                  disabled={(!inputMessage.trim() && attachedFiles.length === 0 && attachedImages.length === 0) || isStreaming}
-                  size="icon" className="rounded-xl bg-primary p-5 text-primaryAccent">
+                <Button
+                  onClick={handleSubmit}
+                  disabled={
+                    (!inputMessage.trim() &&
+                      attachedFiles.length === 0 &&
+                      attachedImages.length === 0) ||
+                    isStreaming
+                  }
+                  size="icon"
+                  className="touch-target h-11 w-11 rounded-xl bg-brand p-0 text-white shadow-lg shadow-brand/20 hover:bg-brand/90"
+                >
                   <Icon type="send" color="primaryAccent" />
                 </Button>
               )}

@@ -2,7 +2,7 @@ import {
   ContextMenu,
   ContextMenuContent,
   ContextMenuItem,
-  ContextMenuTrigger,
+  ContextMenuTrigger
 } from '@/components/ui/context-menu'
 import { renameSessionAPI } from '@/api/os'
 import { useQueryState } from 'nuqs'
@@ -36,7 +36,7 @@ const SessionItem = ({
   const [, setSessionId] = useQueryState('session')
   const authToken = useStore((state) => state.authToken)
   const { getSession } = useSessionLoader()
-  const { selectedEndpoint, sessionsData, setSessionsData, mode } = useStore()
+  const { sessionsData, setSessionsData, mode } = useStore()
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false)
   const [isDeleting, setIsDeleting] = useState(false)
   const { clearChat } = useChatActions()
@@ -52,11 +52,15 @@ const SessionItem = ({
     try {
       await renameSessionAPI(session_id, editTitle, authToken)
       if (sessionsData) {
-        setSessionsData(sessionsData.map(s => s.session_id === session_id ? { ...s, session_name: editTitle } : s))
+        setSessionsData(
+          sessionsData.map((s) =>
+            s.session_id === session_id ? { ...s, session_name: editTitle } : s
+          )
+        )
       }
       setIsEditing(false)
       toast.success('Session renamed')
-    } catch (error) {
+    } catch {
       toast.error('Failed to rename session')
     }
   }
@@ -90,12 +94,7 @@ const SessionItem = ({
     if (!(agentId || teamId || dbId)) return
     setIsDeleting(true)
     try {
-      const response = await deleteSessionAPI(
-        session_id,
-        null,
-        null,
-        authToken
-      )
+      const response = await deleteSessionAPI(session_id, null, null, authToken)
 
       if (response?.status === 'success' && sessionsData) {
         setSessionsData(sessionsData.filter((s) => s.session_id !== session_id))
@@ -123,14 +122,14 @@ const SessionItem = ({
         <ContextMenuTrigger asChild>
           <div
             className={cn(
-              'group flex h-11 w-full items-center justify-between rounded-lg px-3 py-2 transition-colors duration-200',
+              'group flex min-h-11 w-full items-center justify-between rounded-xl border px-3 py-2 transition-colors duration-200',
               isSelected
-                ? 'cursor-default bg-primary/10'
-                : 'cursor-pointer bg-background-secondary hover:bg-background-secondary/80'
+                ? 'cursor-default border-brand/25 bg-brand/[0.09]'
+                : 'cursor-pointer border-transparent bg-white/[0.02] hover:border-white/[0.08] hover:bg-white/[0.05]'
             )}
             onClick={handleGetSession}
           >
-            <div className="flex flex-col gap-1 flex-1 overflow-hidden">
+            <div className="flex flex-1 flex-col gap-1 overflow-hidden">
               {isEditing ? (
                 <input
                   autoFocus
@@ -139,36 +138,42 @@ const SessionItem = ({
                   onChange={(e) => setEditTitle(e.target.value)}
                   onKeyDown={handleRenameKey}
                   onBlur={submitRename}
-                  className="w-full bg-transparent text-sm font-medium outline-none"
+                  className="w-full bg-transparent text-sm font-medium text-white outline-none"
                   onClick={(e) => e.stopPropagation()}
                 />
               ) : (
                 <h4
-                  className={cn('text-sm font-medium truncate', isSelected && 'text-primary')}
+                  className={cn(
+                    'truncate text-sm font-medium text-secondary',
+                    isSelected && 'text-white'
+                  )}
                 >
                   {truncateText(title, 20)}
                 </h4>
               )}
             </div>
-        <Button
-          variant="ghost"
-          size="icon"
-          className="transform opacity-0 transition-all duration-200 ease-in-out group-hover:opacity-100"
-          onClick={(e) => {
-            e.stopPropagation()
-            setIsDeleteModalOpen(true)
-          }}
-        >
-          <Icon type="trash" size="xs" />
-        </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="touch-target h-9 w-9 transform text-muted opacity-70 transition-all duration-200 ease-in-out hover:text-red-300 sm:opacity-0 sm:group-hover:opacity-100"
+              onClick={(e) => {
+                e.stopPropagation()
+                setIsDeleteModalOpen(true)
+              }}
+            >
+              <Icon type="trash" size="xs" />
+            </Button>
           </div>
         </ContextMenuTrigger>
         <ContextMenuContent className="w-48">
           <ContextMenuItem onClick={() => setIsEditing(true)}>
-            <Icon type="edit" size="sm" className="mr-2" /> Rename
+            <Icon type="edit" size="sm" className="mr-2" /> Yeniden adlandır
           </ContextMenuItem>
-          <ContextMenuItem className="text-red-600 focus:text-red-600" onClick={() => setIsDeleteModalOpen(true)}>
-            <Icon type="trash" size="sm" className="mr-2" /> Delete
+          <ContextMenuItem
+            className="text-red-600 focus:text-red-600"
+            onClick={() => setIsDeleteModalOpen(true)}
+          >
+            <Icon type="trash" size="sm" className="mr-2" /> Sil
           </ContextMenuItem>
         </ContextMenuContent>
       </ContextMenu>

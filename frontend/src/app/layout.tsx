@@ -20,14 +20,15 @@ const dmMono = DM_Mono({
 export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
-  maximumScale: 1,
-  userScalable: false,
+  maximumScale: 5,
+  userScalable: true,
+  viewportFit: 'cover'
 }
 
 export const metadata: Metadata = {
-  title: 'Agent UI',
+  title: 'Lumina Cloud',
   description:
-    'A modern chat interface for AI agents built with Next.js, Tailwind CSS, and TypeScript. This template provides a ready-to-use UI for interacting with Agno agents.'
+    'Lumina Cloud ile modellerinizi, sohbetlerinizi ve AI çalışma alanınızı tek yerde yönetin.'
 }
 
 export default function RootLayout({
@@ -36,7 +37,7 @@ export default function RootLayout({
   children: React.ReactNode
 }>) {
   return (
-    <html lang="en">
+    <html lang="tr">
       <body className={`${geistSans.variable} ${dmMono.variable} antialiased`}>
         <AuthProvider>
           <NuqsAdapter>{children}</NuqsAdapter>

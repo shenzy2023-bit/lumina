@@ -14,6 +14,11 @@ export default {
         primary: '#FAFAFA',
         primaryAccent: '#18181B',
         brand: '#FF4017',
+        surface: {
+          DEFAULT: '#18181B',
+          raised: '#27272A',
+          elevated: '#303034'
+        },
         background: {
           DEFAULT: '#111113',
           secondary: '#27272A'

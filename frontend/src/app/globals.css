@@ -4,22 +4,40 @@
 
 @layer base {
   :root {
-    --color-border-default: 255, 255, 255, 0.16;
+    --color-border-default: 255, 255, 255, 0.14;
     --color-brand: 255, 64, 23;
+    --color-brand-soft: 255, 64, 23, 0.12;
     --color-surface: 24, 24, 27;
     --color-surface-raised: 39, 39, 42;
-    --scrollbar-width: 0.375rem;
+    --color-surface-elevated: 48, 48, 52;
+    --color-text-primary: 250, 250, 250;
+    --color-text-secondary: 161, 161, 170;
+    --color-text-subtle: 113, 113, 122;
+    --scrollbar-width: 0.45rem;
     color-scheme: dark;
   }
 
   html {
     @apply bg-background;
     scroll-behavior: smooth;
+    text-size-adjust: 100%;
   }
 
   body {
     @apply min-h-screen bg-background text-secondary antialiased;
     overflow-x: hidden;
+    background-image: radial-gradient(
+        circle at 12% 0%,
+        rgba(var(--color-brand), 0.055),
+        transparent 28rem
+      ),
+      radial-gradient(
+        circle at 90% 100%,
+        rgba(255, 255, 255, 0.025),
+        transparent 24rem
+      );
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
   }
 
   button,
@@ -29,23 +47,60 @@
     font: inherit;
   }
 
+  button,
+  [role='button'] {
+    -webkit-tap-highlight-color: transparent;
+  }
+
   ::selection {
     background: rgba(var(--color-brand), 0.28);
     color: #fafafa;
   }
 
   :focus-visible {
-    outline: 2px solid rgba(var(--color-brand), 0.9);
-    outline-offset: 2px;
+    outline: 2px solid rgba(var(--color-brand), 0.95);
+    outline-offset: 3px;
   }
 
   input::placeholder,
   textarea::placeholder {
-    color: rgba(161, 161, 170, 0.72);
+    color: rgba(161, 161, 170, 0.68);
   }
 
   button:disabled {
     cursor: not-allowed;
+  }
+}
+
+@layer components {
+  .lumina-shell {
+    @apply border border-white/[0.08] bg-background/95 shadow-2xl shadow-black/20;
+  }
+
+  .lumina-surface {
+    @apply bg-surface/80 border border-white/[0.08];
+  }
+
+  .lumina-card {
+    @apply bg-surface/75 rounded-2xl border border-white/[0.09] shadow-lg shadow-black/10;
+  }
+
+  .lumina-card-interactive {
+    @apply hover:bg-surface-raised/75 transition-[border-color,background-color,transform,box-shadow] duration-200 hover:-translate-y-0.5 hover:border-white/[0.16] hover:shadow-xl hover:shadow-black/20;
+  }
+
+  .lumina-label {
+    @apply text-[0.68rem] font-semibold uppercase tracking-[0.16em] text-muted;
+  }
+
+  .lumina-grid {
+    background-image: linear-gradient(
+        rgba(255, 255, 255, 0.025) 1px,
+        transparent 1px
+      ),
+      linear-gradient(90deg, rgba(255, 255, 255, 0.025) 1px, transparent 1px);
+    background-size: 32px 32px;
+    mask-image: linear-gradient(to bottom, black, transparent 78%);
   }
 }
 
@@ -54,15 +109,33 @@
     padding-bottom: env(safe-area-inset-bottom);
   }
 
+  .safe-area-top {
+    padding-top: env(safe-area-inset-top);
+  }
+
   .safe-area-x {
     padding-left: env(safe-area-inset-left);
     padding-right: env(safe-area-inset-right);
+  }
+
+  .touch-target {
+    min-height: 2.75rem;
+    min-width: 2.75rem;
+  }
+
+  .scrollbar-none {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+
+  .scrollbar-none::-webkit-scrollbar {
+    display: none;
   }
 }
 
 * {
   scrollbar-width: thin;
-  scrollbar-color: rgba(var(--color-brand), 0.32) transparent;
+  scrollbar-color: rgba(var(--color-brand), 0.34) transparent;
 }
 
 ::-webkit-scrollbar {
@@ -71,17 +144,25 @@
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(var(--color-brand), 0.32);
+  background: rgba(var(--color-brand), 0.34);
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(var(--color-brand), 0.55);
+  background: rgba(var(--color-brand), 0.62);
 }
 
 ::-webkit-scrollbar-track {
   background-color: transparent;
   border-radius: 9999px;
+}
+
+@media (max-width: 767px) {
+  html,
+  body {
+    min-height: 100%;
+    overscroll-behavior-y: none;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

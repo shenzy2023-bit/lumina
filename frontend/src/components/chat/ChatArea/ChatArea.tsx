@@ -3,7 +3,7 @@
 import ChatInput from './ChatInput'
 import MessageArea from './MessageArea'
 import { SelectionMenu } from './SelectionMenu'
-import { Menu, Share2 } from 'lucide-react'
+import { Menu, Mic, Share2 } from 'lucide-react'
 import { useStore } from '@/store'
 import { shareSessionAPI } from '@/api/os'
 import { toast } from 'sonner'
@@ -35,35 +35,44 @@ const ChatArea = () => {
   }
 
   return (
-    <main className="relative m-0 md:m-1.5 flex flex-grow flex-col rounded-none md:rounded-xl bg-background w-full">
+    <main className="relative m-0 flex min-w-0 flex-grow flex-col overflow-hidden bg-background/70 md:m-1.5 md:rounded-2xl md:border md:border-white/[0.08] md:bg-background/80 md:shadow-xl md:shadow-black/10">
       {/* Header */}
-      <div className="flex items-center justify-between p-4 border-b border-primary/10">
-        <div className="flex items-center gap-2">
-          <button 
+      <div className="safe-area-top flex min-h-16 items-center justify-between gap-3 border-b border-white/[0.08] bg-background/70 px-3 py-2 backdrop-blur-xl sm:px-4">
+        <div className="flex min-w-0 items-center gap-2">
+          <button
+            type="button"
             onClick={() => setIsMobileSidebarOpen(true)}
-            className="md:hidden p-1.5 rounded-md hover:bg-accent text-primary"
+            className="touch-target flex items-center justify-center rounded-xl text-secondary transition-colors hover:bg-white/[0.08] hover:text-white md:hidden"
+            aria-label="Ana menüyü aç"
           >
             <Menu size={20} />
           </button>
-          <span className="md:hidden font-dmmono text-sm font-bold uppercase text-white">Lumina UI</span>
+          <div className="min-w-0">
+            <span className="block truncate font-dmmono text-xs font-semibold uppercase tracking-[0.16em] text-white sm:text-sm">
+              Lumina Cloud
+            </span>
+            <span className="hidden text-[11px] text-muted sm:block">
+              Odaklanmış AI çalışma alanı
+            </span>
+          </div>
         </div>
-        
+
         <div className="flex items-center gap-2">
           <Button
             variant="outline"
             size="sm"
             onClick={() => setIsVoiceRoomOpen(true)}
-            className="flex items-center gap-2 text-xs text-muted-foreground hover:text-white border-primary/20 bg-primary/5 hover:bg-primary/10"
+            className="touch-target flex min-h-10 items-center gap-2 rounded-xl border-white/[0.12] bg-white/[0.025] px-3 text-xs text-secondary hover:border-brand/30 hover:bg-brand/[0.08] hover:text-white"
           >
-            <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>
+            <Mic className="h-4 w-4 text-brand" />
             Sesli Asistan
           </Button>
 
           {selectedEndpoint && (
-            <Button 
-              variant="outline" 
-              size="sm" 
-              className="flex items-center gap-2 text-xs text-muted-foreground hover:text-white"
+            <Button
+              variant="outline"
+              size="sm"
+              className="touch-target flex min-h-10 items-center gap-2 rounded-xl border-white/[0.12] bg-white/[0.025] px-3 text-xs text-secondary hover:border-brand/30 hover:bg-brand/[0.08] hover:text-white"
               onClick={handleShare}
               disabled={isSharing}
             >
@@ -75,13 +84,15 @@ const ChatArea = () => {
       </div>
 
       <MessageArea />
-      
-      <div className="sticky bottom-0 md:ml-9 px-2 md:px-4 pb-2 w-full">
+
+      <div className="safe-area-bottom sticky bottom-0 z-20 w-full border-t border-white/[0.06] bg-background/80 px-2 pb-2 pt-2 backdrop-blur-xl md:px-4 md:pb-3">
         <SelectionMenu />
         <ChatInput />
       </div>
 
-      {isVoiceRoomOpen && <VoiceRoom onClose={() => setIsVoiceRoomOpen(false)} />}
+      {isVoiceRoomOpen && (
+        <VoiceRoom onClose={() => setIsVoiceRoomOpen(false)} />
+      )}
     </main>
   )
 }
