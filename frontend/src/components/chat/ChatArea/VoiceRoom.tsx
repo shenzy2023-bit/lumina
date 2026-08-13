@@ -9,7 +9,6 @@ import {
   useRoomContext,
   useConnectionState,
 } from '@livekit/components-react'
-import '@livekit/components-styles'
 import { ConnectionState } from 'livekit-client'
 import { Mic, MicOff, PhoneOff, Loader2 } from 'lucide-react'
 import { toast } from 'sonner'
