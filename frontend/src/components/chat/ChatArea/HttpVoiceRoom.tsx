@@ -13,6 +13,7 @@ interface HttpVoiceRoomProps {
 type VoiceStatus = 'ready' | 'recording' | 'processing' | 'speaking'
 
 const MAX_RECORDING_BYTES = 4 * 1024 * 1024
+const SILENT_AUDIO_DATA_URI = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAA='
 
 function preferredMimeType(): string {
   if (typeof MediaRecorder === 'undefined') return ''
@@ -64,6 +65,26 @@ export default function HttpVoiceRoom({ onClose, model }: HttpVoiceRoomProps) {
     }
   }, [clearAudioUrl, stopMediaStream])
 
+  const primeAudio = useCallback(() => {
+    if (typeof window === 'undefined') return
+    const player = playerRef.current || new Audio()
+    player.setAttribute('playsinline', 'true')
+    player.preload = 'auto'
+    player.muted = true
+    player.src = SILENT_AUDIO_DATA_URI
+    playerRef.current = player
+    const unlockPromise = player.play()
+    unlockPromise
+      .then(() => {
+        player.pause()
+        player.currentTime = 0
+        player.muted = false
+      })
+      .catch(() => {
+        // iOS may still require the visible audio control; speakResponse handles that fallback.
+      })
+  }, [])
+
   const speakResponse = useCallback(async (text: string) => {
     const headers = await getAuthHeaders()
     const response = await fetch('/api/tts', {
@@ -85,7 +106,13 @@ export default function HttpVoiceRoom({ onClose, model }: HttpVoiceRoomProps) {
     const nextAudioUrl = URL.createObjectURL(blob)
     setAudioUrl(nextAudioUrl)
 
-    const player = new Audio(nextAudioUrl)
+    const player = playerRef.current || new Audio()
+    player.setAttribute('playsinline', 'true')
+    player.preload = 'auto'
+    player.pause()
+    player.muted = false
+    player.src = nextAudioUrl
+    player.load()
     playerRef.current = player
     player.onended = () => setStatus('ready')
     player.onerror = () => {
@@ -145,14 +172,14 @@ export default function HttpVoiceRoom({ onClose, model }: HttpVoiceRoomProps) {
         messages: [
           {
             role: 'system',
-            content: 'Sen Lumina adında Türkçe konuşan bir sesli asistansın. Kısa, doğal ve doğrudan yanıt ver. Markdown, emoji veya uzun liste kullanma.',
+            content: 'Sen Lumina adında Türkçe konuşan bir sesli asistansın. Kullanıcının sorusunu eksiksiz yanıtla; doğal, anlaşılır ve doğrudan konuş. Gereksiz Markdown, emoji ve uzun listeler kullanma. Yanıtı yalnızca birkaç kelimeye kısaltma; gerektiğinde 2-5 cümleyle açıkla.',
           },
           { role: 'user', content: text },
         ],
         model_name: model,
         session_id: '',
-        max_tokens: 180,
-        fast_mode: true,
+        max_tokens: 512,
+        fast_mode: false,
         stream: false,
         agent_mode: false,
         use_mem0: false,
@@ -170,7 +197,7 @@ export default function HttpVoiceRoom({ onClose, model }: HttpVoiceRoomProps) {
     setResponseText(answer)
     setStatus('speaking')
     await speakResponse(answer)
-  }, [model, speakResponse, stopMediaStream])
+  }, [model, primeAudio, speakResponse, stopMediaStream])
 
   const startRecording = useCallback(async () => {
     if (!window.isSecureContext) {
@@ -183,6 +210,8 @@ export default function HttpVoiceRoom({ onClose, model }: HttpVoiceRoomProps) {
     }
 
     try {
+      // This call must happen before the first await so iOS can associate audio playback with the tap.
+      primeAudio()
       playerRef.current?.pause()
       clearAudioUrl()
       setAudioUrl(null)
@@ -226,7 +255,7 @@ export default function HttpVoiceRoom({ onClose, model }: HttpVoiceRoomProps) {
       setStatus('ready')
       toast.error(error instanceof Error ? error.message : 'Mikrofon izni alınamadı')
     }
-  }, [clearAudioUrl, processRecording, stopMediaStream])
+  }, [clearAudioUrl, primeAudio, processRecording, stopMediaStream])
 
   const stopRecording = useCallback(() => {
     if (recorderRef.current?.state === 'recording') {
