@@ -1,6 +1,6 @@
 'use client'
 import { useState, useRef, useCallback, useEffect } from 'react'
-import { Mic, MicOff, Volume2, VolumeX, Loader2, Phone, PhoneOff } from 'lucide-react'
+import { Mic, MicOff, Volume2, VolumeX, Loader2, PhoneOff } from 'lucide-react'
 import { toast } from 'sonner'
 
 interface VoiceControlsProps {
