@@ -307,12 +307,22 @@ export default function HttpVoiceRoom({ onClose, model }: HttpVoiceRoomProps) {
             </div>
           )}
 
-          {audioUrl && (
-            <div className="flex w-full items-center gap-3 rounded-xl border border-primary/20 bg-primary/5 p-3">
-              <Volume2 className="h-5 w-5 shrink-0 text-primary" />
-              <audio controls className="h-9 w-full" src={audioUrl} />
-            </div>
-          )}
+          <div
+            className={audioUrl
+              ? 'flex w-full items-center gap-3 rounded-xl border border-primary/20 bg-primary/5 p-3'
+              : 'absolute h-px w-px overflow-hidden opacity-0'}
+            aria-hidden={!audioUrl}
+          >
+            <Volume2 className="h-5 w-5 shrink-0 text-primary" />
+            <audio
+              ref={playerRef}
+              controls={Boolean(audioUrl)}
+              autoPlay={Boolean(audioUrl)}
+              playsInline
+              preload="auto"
+              className="h-9 w-full"
+            />
+          </div>
         </div>
 
         <div className="flex justify-center pb-2">
