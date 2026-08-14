@@ -69,6 +69,7 @@ from llm_manager.core.system_monitor import get_system_stats
 from llm_manager.core.council_manager import CouncilManager
 from llm_manager.core.admin_manager import AdminManager
 from llm_manager.core.persona_manager import PersonaManager
+from llm_manager.core.web_research import bounded_search_query, classify_query
 
 LOW_MEMORY_MODE = os.getenv(
     "LOW_MEMORY_MODE",
@@ -459,39 +460,55 @@ async def _apply_auto_triggers(dict_messages: list, request: ChatRequest, status
             "SADECE İNGİLİZCE PROMPTU YAZ.]"
         )
 
-    # 6. Web search
-    if request.web_search:
+    # 6. Automatic web research. Explicit user search remains supported.
+    query = bounded_search_query(last_user_msg["content"])
+    decision = classify_query(query, explicit_web_search=bool(request.web_search))
+    metadata["web_research"] = {
+        "decision": decision.reason,
+        "confidence": decision.confidence,
+        "performed": False,
+        "sources_count": 0,
+    }
+    should_search = decision.should_search
+    if should_search:
         if status_callback:
-            await status_callback("İnternet üzerinde arama yapılıyor...")
-        query = last_user_msg["content"]
+            await status_callback("Güncel bilgi gerektiği için internet araştırması başlatılıyor...")
+            await status_callback("İnternet üzerinde güvenli kaynaklar aranıyor...")
         try:
             loop = asyncio.get_running_loop()
             results = await loop.run_in_executor(None, lambda: DDGS().text(query, max_results=3))
             if results:
-                search_context = "Aşağıdaki güncel internet arama sonuçlarını kullanarak kullanıcının sorusunu yanıtla:\n\n"
+                search_context = "Aşağıdaki güncel internet arama sonuçlarını kullanarak kullanıcının sorusunu yanıtla. İddiaları mümkün olduğunca kaynak URL'leriyle ilişkilendir ve arama sonuçlarında olmayan bilgileri uydurma:\n\n"
                 urls_to_crawl = []
                 for i, r in enumerate(results, 1):
-                    search_context += f"{i}. {r.get('title', '')}: {r.get('body', '')}\n"
-                    if r.get("href"):
-                        url = r.get("href")
-                        if _is_public_http_url(url):
-                            urls_to_crawl.append(url)
+                    title = r.get("title", "")
+                    body = r.get("body", "")
+                    url = r.get("href", "")
+                    search_context += f"{i}. {title}: {body} ({url})\n"
+                    if _is_public_http_url(url):
+                        urls_to_crawl.append(url)
 
-                if urls_to_crawl:
+                if urls_to_crawl and CrawlerManager is not None:
                     if status_callback:
-                        await status_callback("Bulunan bağlantılar derinlemesine inceleniyor...")
-                    if CrawlerManager is not None:
-                        crawler = CrawlerManager.get_instance()
-                        try:
-                            crawled_data = await crawler.crawl_urls(urls_to_crawl[:2])
-                            for url, markdown in crawled_data.items():
-                                search_context += f"\n--- {url} İçeriği ---\n{markdown[:4000]}\n---"
-                        except Exception as e:
-                            logger.error(f"Derin arama hatası: {e}")
-                
-                metadata["sources"] = [{"title": r.get('title', ''), "url": r.get('href', '')} for r in results if r.get('href')]
+                        await status_callback("En güvenilir bağlantılar derinlemesine inceleniyor...")
+                    crawler = CrawlerManager.get_instance()
+                    try:
+                        crawled_data = await crawler.crawl_urls(urls_to_crawl[:2])
+                        for url, markdown in crawled_data.items():
+                            search_context += f"\n--- {url} İçeriği ---\n{markdown[:4000]}\n---"
+                    except Exception as e:
+                        logger.error(f"Derin arama hatası: {e}")
+
+                metadata["sources"] = [
+                    {"title": r.get("title", ""), "url": r.get("href", "")}
+                    for r in results
+                    if r.get("href")
+                ]
+                metadata["web_research"]["performed"] = True
+                metadata["web_research"]["sources_count"] = len(metadata["sources"])
                 last_user_msg["content"] = f"{search_context}\nSoru: {query}"
         except Exception as e:
+            metadata["web_research"]["error"] = "search_failed"
             logger.error(f"Web arama hatası: {e}")
 
     # 7. Fast mode
@@ -815,7 +832,7 @@ async def chat_stream(request: Request, payload: ChatRequest, background_tasks: 
                 if request.use_mem0 and last_user_content:
                     background_tasks.add_task(mem0_manager.add_interaction, last_user_content, full_response, user_id=request.user_id, router=router, eval_model=request.model_name)
                 
-                yield f"data: {json.dumps({'chunk': '', 'done': True, 'session_id': session_id, 'sources': sources})}\n\n"
+                yield f"data: {json.dumps({'chunk': '', 'done': True, 'session_id': session_id, 'sources': sources, 'web_research': meta.get('web_research', {})})}\n\n"
                 return # End stream generator for council mode
 
             is_cacheable = (
@@ -908,7 +925,7 @@ async def chat_stream(request: Request, payload: ChatRequest, background_tasks: 
             if request.use_mem0 and last_user_content:
                 background_tasks.add_task(mem0_manager.add_interaction, last_user_content, full_response, user_id=request.user_id, router=router, eval_model=request.model_name)
 
-            yield f"data: {json.dumps({'chunk': '', 'done': True, 'session_id': session_id, 'sources': sources})}\n\n"
+            yield f"data: {json.dumps({'chunk': '', 'done': True, 'session_id': session_id, 'sources': sources, 'web_research': meta.get('web_research', {})})}\n\n"
 
         except Exception as e:
             logger.error(f"Stream hatası: {traceback.format_exc()}")
