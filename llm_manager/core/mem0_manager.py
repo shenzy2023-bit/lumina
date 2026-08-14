@@ -32,7 +32,9 @@ MEM0_INPUT_MAX_CHARS = _env_int("MEM0_INPUT_MAX_CHARS", 6000, 1000, 12000)
 _MEMORY_SIGNALS = (
     "benim", "ben ", "adım", "ismim", "seviyorum", "sevmiyorum",
     "tercih", "çalışıyorum", "mesleğim", "yaşım", "yaşıyorum", "oturuyorum",
-    "planım", "hedefim", "projem", "ailem", "eşim", "çocuğum", "köpeğim",
+    "kullanıyorum", "kullanmıyorum", "başladım", "aldım", "doğum", "boyum", "kilom",
+    "evliyim", "bekarım", "öğrenciyim", "mezun", "planım", "hedefim", "projem",
+    "ailem", "eşim", "çocuğum", "köpeğim",
     "kedim", "alerji", "hastalığım", "unutma", "hatırla", "bundan sonra",
     "her zaman", "asla", "tercih ederim", "i am ", "i'm ", "my name",
     "i like", "i love", "i prefer", "i work", "i live", "my goal", "my plan",
@@ -231,7 +233,7 @@ class Mem0Manager:
                         remaining = MEM0_CONTEXT_MAX_CHARS - total_chars
                         if remaining <= 40:
                             break
-                        line = f"- {text[:max(40, remaining - 2)]}"
+                        line = f"- {text[:max(1, remaining - 2)]}"
                         selected.append(line)
                         seen.add(dedupe_key)
                         total_chars += len(line) + 1
