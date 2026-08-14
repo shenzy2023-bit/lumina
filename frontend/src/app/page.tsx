@@ -1,6 +1,7 @@
 'use client'
 import Sidebar from '@/components/chat/Sidebar/Sidebar'
 import { ChatArea } from '@/components/chat/ChatArea'
+import WorkspaceHub from '@/components/workspace/WorkspaceHub'
 import { Suspense, useEffect } from 'react'
 import { useAuth } from '@/hooks/useAuth'
 import { useRouter } from 'next/navigation'
@@ -41,6 +42,7 @@ export default function Home() {
       <div className="flex h-[100dvh] w-full overflow-hidden bg-background/80">
         <Sidebar />
         <ChatArea />
+        <WorkspaceHub />
       </div>
     </Suspense>
   )

@@ -65,6 +65,7 @@ from llm_manager.core.router import Router
 from llm_manager.core.session_manager import SessionManager
 from llm_manager.core.api_key_manager import ApiKeyManager
 from llm_manager.core.mem0_manager import Mem0Manager
+from llm_manager.core.product_workspace import ProjectManager, register_product_workspace_routes
 from llm_manager.core.system_monitor import get_system_stats
 from llm_manager.core.council_manager import CouncilManager
 from llm_manager.core.admin_manager import AdminManager
@@ -170,6 +171,7 @@ session_manager = SessionManager(supabase_url=SUPABASE_URL, supabase_key=SUPABAS
 browser_agent = BrowserAgent() if BrowserAgent else None
 admin_manager = AdminManager(session_manager=session_manager, model_registry=registry)
 mem0_manager = Mem0Manager.get_instance()
+register_product_workspace_routes(app, session_manager, mem0_manager)
 rag_manager = RAGManager.get_instance() if RAGManager else None
 persona_manager = PersonaManager()
 
@@ -674,6 +676,17 @@ async def chat(request: Request, payload: ChatRequest, background_tasks: Backgro
 
     user_id, access_token = _session_identity(http_request)
     request.user_id = user_id
+    # LUMINA_WORKSPACE_MEMORY_PREFERENCE
+    # A user can always make the existing per-message Mem0 option more private.
+    # The setting never forces memory on; it only prevents context retrieval when disabled.
+    if request.use_mem0 and not user_id.startswith("guest_"):
+        try:
+            workspace_settings = ProjectManager(session_manager).get_settings(user_id, access_token)
+            if not workspace_settings.get("memory_enabled", True):
+                request.use_mem0 = False
+        except Exception:
+            # A transient workspace settings failure must not break the normal chat flow.
+            pass
     
     _validate_attached_images(request)
     
