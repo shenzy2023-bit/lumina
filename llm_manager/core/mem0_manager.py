@@ -30,7 +30,7 @@ MEM0_CONTEXT_MAX_CHARS = _env_int("MEM0_CONTEXT_MAX_CHARS", 2400, 600, 8000)
 MEM0_INPUT_MAX_CHARS = _env_int("MEM0_INPUT_MAX_CHARS", 6000, 1000, 12000)
 
 _MEMORY_SIGNALS = (
-    "benim", "bana", "ben ", "adım", "ismim", "seviyorum", "sevmiyorum",
+    "benim", "ben ", "adım", "ismim", "seviyorum", "sevmiyorum",
     "tercih", "çalışıyorum", "mesleğim", "yaşım", "yaşıyorum", "oturuyorum",
     "planım", "hedefim", "projem", "ailem", "eşim", "çocuğum", "köpeğim",
     "kedim", "alerji", "hastalığım", "unutma", "hatırla", "bundan sonra",
@@ -42,6 +42,7 @@ _MEMORY_SIGNALS = (
 _OBVIOUS_NON_MEMORY = (
     "merhaba", "selam", "nasılsın", "teşekkür", "sağ ol", "iyi geceler",
     "iyi akşamlar", "hello", "hi", "thanks", "thank you", "how are you",
+    "bana yardım", "bana anlat", "bana açıkla", "yardım eder misin",
 )
 
 
