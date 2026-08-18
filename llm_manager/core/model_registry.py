@@ -106,6 +106,77 @@ class ModelRegistry:
         self._discover_openrouter()
         logger.info("Discovered %d usable models.", len(self.models))
 
+    def merge_free_catalog(
+        self,
+        catalog: "FreeLLMCatalog",
+        *,
+        allowed_engines: set[str] | None = None,
+    ) -> int:
+        """Add validated free catalog records without replacing existing models."""
+        added = 0
+        for record in catalog.model_records():
+            name = record.get("name")
+            engine = record.get("recommended_engine")
+            if allowed_engines is not None and engine not in allowed_engines:
+                continue
+            if not name:
+                continue
+            if name in self.models:
+                self.models[name].update(
+                    {
+                        key: record[key]
+                        for key in (
+                            "is_free",
+                            "catalog_validated",
+                            "catalog_source",
+                            "provider_base_url",
+                            "auth_type",
+                            "engine_display",
+                        )
+                        if key in record
+                    }
+                )
+                continue
+            self.models[name] = dict(record)
+            added += 1
+        return added
+
+    def merge_free_catalog_file(
+        self,
+        path: str,
+        *,
+        enabled: bool = False,
+        allowed_engines: set[str] | None = None,
+    ) -> int:
+        """Merge a local validated catalog only when the feature flag is enabled."""
+        if not enabled or not path:
+            return 0
+        try:
+            from llm_manager.core.free_llm_catalog import FreeLLMCatalog
+
+            return self.merge_free_catalog(
+                FreeLLMCatalog.from_json_file(path),
+                allowed_engines=allowed_engines,
+            )
+        except (OSError, ValueError) as exc:
+            logger.warning("FreeLLM catalog could not be loaded: %s", exc)
+            return 0
+
+    def refresh_models(
+        self,
+        catalog_path: str = "",
+        *,
+        catalog_enabled: bool = False,
+        allowed_engines: set[str] | None = None,
+    ) -> int:
+        """Rescan providers and reapply the opt-in validated catalog."""
+        self.scan_models()
+        return self.merge_free_catalog_file(
+            catalog_path,
+            enabled=catalog_enabled,
+            allowed_engines=allowed_engines,
+        )
+
     def list_models(self) -> List[Dict[str, Any]]:
         if not self.models:
             self.scan_models()

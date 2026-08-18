@@ -1,0 +1,41 @@
+{
+  "catalog_source": "awesome-freellm-apis",
+  "catalog_note": "Seed records are an opt-in starting point; provider availability and quota must be revalidated before production enablement.",
+  "records": [
+    {
+      "provider": "OpenRouter",
+      "model_id": "liquid/lfm-2.5-2.6b:free",
+      "verified": true,
+      "is_free": true,
+      "retired": false
+    },
+    {
+      "provider": "OpenRouter",
+      "model_id": "nvidia/nemotron-3.5-lightning:free",
+      "verified": true,
+      "is_free": true,
+      "retired": false
+    },
+    {
+      "provider": "OpenRouter",
+      "model_id": "google/gemma-4-26b-a4b-it:free",
+      "verified": true,
+      "is_free": true,
+      "retired": false
+    },
+    {
+      "provider": "OpenRouter",
+      "model_id": "google/gemma-4-31b-it:free",
+      "verified": true,
+      "is_free": true,
+      "retired": false
+    },
+    {
+      "provider": "OpenRouter",
+      "model_id": "openai/gpt-oss-20b:free",
+      "verified": true,
+      "is_free": true,
+      "retired": false
+    }
+  ]
+}

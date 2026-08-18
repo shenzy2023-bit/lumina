@@ -17,7 +17,7 @@ import ipaddress
 import socket
 import subprocess
 import tempfile
-from typing import TYPE_CHECKING, List, Dict, Any, Optional, AsyncGenerator, Union
+from typing import TYPE_CHECKING, List, Dict, Any, Optional, AsyncGenerator, Union, Callable
 
 from fastapi import FastAPI, HTTPException, BackgroundTasks, Request, UploadFile, File, Form
 from fastapi.responses import StreamingResponse, JSONResponse
@@ -60,6 +60,8 @@ from PyPDF2 import PdfReader
 from urllib.parse import urlparse, parse_qs
 
 from llm_manager.config import Config
+from llm_manager.core.exact_response_cache import ExactResponseCache, build_cache_key, is_exact_cacheable
+from llm_manager.core.free_llm_policy import normalize_routing_profile, routing_metadata
 from llm_manager.core.model_registry import ModelRegistry
 from llm_manager.core.router import Router
 from llm_manager.core.session_manager import SessionManager
@@ -162,8 +164,22 @@ if RATE_LIMIT_ENABLED:
     app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
 # ─── Component Init ────────────────────────────────────────────────────────────
+exact_response_cache = (
+    ExactResponseCache(
+        ttl_seconds=Config.EXACT_CACHE_TTL_SECONDS,
+        max_entries=Config.EXACT_CACHE_MAX_ENTRIES,
+    )
+    if Config.EXACT_CACHE_ENABLED
+    else None
+)
 registry = ModelRegistry()
-registry.scan_models()
+free_catalog_added = registry.refresh_models(
+    Config.FREE_LLM_CATALOG_PATH,
+    catalog_enabled=Config.FREE_LLM_CATALOG_ENABLED,
+    allowed_engines=Config.configured_free_llm_engines(),
+)
+if free_catalog_added:
+    logger.info("Validated FreeLLM catalog added %d cloud models.", free_catalog_added)
 router = Router(registry)
 SUPABASE_URL = os.environ.get("NEXT_PUBLIC_SUPABASE_URL", "https://REDACTED_PROJECT.supabase.co")
 SUPABASE_KEY = os.environ.get("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", "REDACTED_SUPABASE_PUBLISHABLE_KEY")
@@ -201,6 +217,7 @@ class Message(BaseModel):
 class ChatRequest(BaseModel):
     messages: List[Message] = Field(max_length=50)
     model_name: str
+    routing_profile: Optional[str] = None
     session_id: Optional[str] = ""
     user_id: Optional[str] = "default_user"
     agent_mode: Optional[bool] = False
@@ -570,6 +587,8 @@ def _validate_attached_images(request: ChatRequest) -> None:
 
 async def _generate_response(request: ChatRequest, dict_messages: list) -> str:
     """Run the appropriate engine and return the final response."""
+    routing_profile = normalize_routing_profile(request.routing_profile, Config.FREE_LLM_DEFAULT_PROFILE)
+    effective_model_name = router.resolve_model_name(request.model_name, routing_profile)
     last_user_msg = next((m for m in reversed(dict_messages) if m["role"] == "user"), None)
 
     if request.agent_mode:
@@ -585,7 +604,7 @@ async def _generate_response(request: ChatRequest, dict_messages: list) -> str:
             None,
             lambda: router.generate(
                 messages=dict_messages,
-                model_name=request.model_name,
+                model_name=effective_model_name,
                 max_new_tokens=request.max_tokens,
                 temperature=request.temperature
             )
@@ -604,7 +623,7 @@ async def _generate_response(request: ChatRequest, dict_messages: list) -> str:
             )
             response = router.generate(
                 messages=[{"role": "user", "content": critique_prompt}],
-                model_name=request.model_name,
+                model_name=effective_model_name,
                 max_new_tokens=request.max_tokens,
                 temperature=0.85
             ).strip()
@@ -673,6 +692,8 @@ async def chat(request: Request, payload: ChatRequest, background_tasks: Backgro
     http_request = request
     request = payload
     logger.info(f"Chat isteği: Model={request.model_name}, Mesaj sayısı={len(request.messages)}")
+    routing_profile = normalize_routing_profile(request.routing_profile, Config.FREE_LLM_DEFAULT_PROFILE)
+    effective_model_name = router.resolve_model_name(request.model_name, routing_profile)
 
     user_id, access_token = _session_identity(http_request)
     request.user_id = user_id
@@ -704,12 +725,45 @@ async def chat(request: Request, payload: ChatRequest, background_tasks: Backgro
 
     # Auto-triggers
     metadata = await _apply_auto_triggers(dict_messages, request)
+    reported_effective_model = (
+        "Council"
+        if request.is_council_mode and request.council_members and request.judge_model
+        else effective_model_name
+    )
+    metadata.update(routing_metadata(request.model_name, reported_effective_model, routing_profile))
 
     # System prompt injections
     _build_system_prompt_injections(request, dict_messages)
 
+    exact_cache_key = None
+    exact_cached_response = None
+    if exact_response_cache is not None and is_exact_cacheable(
+        message_count=len(dict_messages),
+        agent_mode=request.agent_mode,
+        image_mode=request.image_mode,
+        web_search=request.web_search,
+        use_mem0=request.use_mem0,
+        use_rag=request.use_rag,
+        is_council_mode=request.is_council_mode,
+    ):
+        exact_cache_key = build_cache_key(
+            user_scope=user_id,
+            model_name=effective_model_name,
+            messages=dict_messages,
+            system_prompt=request.system_prompt,
+            feature_flags={
+                "temperature": request.temperature,
+                "prompt_enhancer": request.prompt_enhancer,
+                "grammar_checker": request.grammar_checker,
+                "reasoning": request.reasoning,
+            },
+        )
+        exact_cached_response = exact_response_cache.get(exact_cache_key)
+
     try:
-        if request.is_council_mode and request.council_members and request.judge_model:
+        if exact_cached_response is not None:
+            response_text = exact_cached_response
+        elif request.is_council_mode and request.council_members and request.judge_model:
             loop = asyncio.get_running_loop()
             response_text = await loop.run_in_executor(None, lambda: CouncilManager.sync_council(
                 router=router,
@@ -728,19 +782,23 @@ async def chat(request: Request, payload: ChatRequest, background_tasks: Backgro
         if not response_text or not response_text.strip():
             response_text = "🚨 **HATA:** Model boş cevap döndürdü. Context penceresi aşılmış olabilir."
 
+        if exact_cache_key and exact_response_cache is not None and response_text:
+            exact_response_cache.put(exact_cache_key, response_text)
+        metadata["exact_cache_hit"] = exact_cached_response is not None
+
         # Session management. Guests may use cloud chat and voice without Supabase persistence.
         if user_id.startswith("guest_"):
             session_id = request.session_id or f"guest_sess_{uuid.uuid4().hex[:8]}"
         elif request.session_id:
             session_id = request.session_id
-            if not session_manager.add_interaction(session_id, last_user_content, response_text, user_id=user_id, model_name=request.model_name, access_token=access_token):
+            if not session_manager.add_interaction(session_id, last_user_content, response_text, user_id=user_id, model_name=effective_model_name, access_token=access_token):
                 raise HTTPException(status_code=404, detail="Oturum bulunamadı veya seçili modele ait değil.")
         else:
             title = last_user_content[:40] + "..." if len(last_user_content) > 40 else last_user_content
             if not title.strip():
                 title = "Yeni Sohbet"
 
-            session_model = request.model_name
+            session_model = effective_model_name
             if request.is_council_mode and request.judge_model:
                 session_model = "Council: " + request.judge_model
 
@@ -749,7 +807,7 @@ async def chat(request: Request, payload: ChatRequest, background_tasks: Backgro
                 raise HTTPException(status_code=503, detail="Oturum kaydedilemedi.")
 
         if request.use_mem0 and last_user_content:
-            background_tasks.add_task(mem0_manager.add_interaction, last_user_content, response_text, user_id=request.user_id, router=router, eval_model=request.model_name)
+            background_tasks.add_task(mem0_manager.add_interaction, last_user_content, response_text, user_id=request.user_id, router=router, eval_model=effective_model_name)
 
         return {"response": response_text, "session_id": session_id, "metadata": metadata}
 
@@ -767,6 +825,8 @@ async def chat_stream(request: Request, payload: ChatRequest, background_tasks: 
     http_request = request
     request = payload
     logger.info(f"Stream isteği: Model={request.model_name}")
+    routing_profile = normalize_routing_profile(request.routing_profile, Config.FREE_LLM_DEFAULT_PROFILE)
+    effective_model_name = router.resolve_model_name(request.model_name, routing_profile)
 
     user_id, access_token = _session_identity(http_request)
     request.user_id = user_id
@@ -807,6 +867,31 @@ async def chat_stream(request: Request, payload: ChatRequest, background_tasks: 
         meta = await prep_task
         sources = meta.get("sources", [])
 
+        exact_cache_key = None
+        exact_cached_response = None
+        if exact_response_cache is not None and is_exact_cacheable(
+            message_count=len(dict_messages),
+            agent_mode=request.agent_mode,
+            image_mode=request.image_mode,
+            web_search=request.web_search,
+            use_mem0=request.use_mem0,
+            use_rag=request.use_rag,
+            is_council_mode=request.is_council_mode,
+        ):
+            exact_cache_key = build_cache_key(
+                user_scope=user_id,
+                model_name=effective_model_name,
+                messages=dict_messages,
+                system_prompt=request.system_prompt,
+                feature_flags={
+                    "temperature": request.temperature,
+                    "prompt_enhancer": request.prompt_enhancer,
+                    "grammar_checker": request.grammar_checker,
+                    "reasoning": request.reasoning,
+                },
+            )
+            exact_cached_response = exact_response_cache.get(exact_cache_key)
+
         full_response = ""
         session_id = request.session_id or ""
 
@@ -845,7 +930,7 @@ async def chat_stream(request: Request, payload: ChatRequest, background_tasks: 
                 if request.use_mem0 and last_user_content:
                     background_tasks.add_task(mem0_manager.add_interaction, last_user_content, full_response, user_id=request.user_id, router=router, eval_model=request.model_name)
                 
-                yield f"data: {json.dumps({'chunk': '', 'done': True, 'session_id': session_id, 'sources': sources, 'web_research': meta.get('web_research', {})})}\n\n"
+                yield f"data: {json.dumps({'chunk': '', 'done': True, 'session_id': session_id, 'sources': sources, 'web_research': meta.get('web_research', {}), **routing_metadata(request.model_name, 'Council', routing_profile)})}\n\n"
                 return # End stream generator for council mode
 
             is_cacheable = (
@@ -857,9 +942,9 @@ async def chat_stream(request: Request, payload: ChatRequest, background_tasks: 
                 len(dict_messages) <= 6  # BUG-02 FIX: 2'den 6'ya çıkarıldı (daha fazla sohbet cache'den yararlanır)
             )
             
-            cached_response = None
-            if is_cacheable and last_user_content:
-                cached_response = await SemanticCacheManager.get_instance().check_cache(last_user_content, request.model_name)
+            cached_response = exact_cached_response
+            if cached_response is None and is_cacheable and last_user_content:
+                cached_response = await SemanticCacheManager.get_instance().check_cache(last_user_content, effective_model_name)
 
             if cached_response:
                 full_response = cached_response
@@ -873,7 +958,7 @@ async def chat_stream(request: Request, payload: ChatRequest, background_tasks: 
                         await asyncio.sleep(0.01)
             else:
                 # Get an independent engine instance (Stateless & Lock-free)
-                engine = router.get_engine(request.model_name)
+                engine = router.get_engine(effective_model_name)
     
                 # Try native streaming if available
                 has_stream = hasattr(engine, "stream_generate")
@@ -890,7 +975,7 @@ async def chat_stream(request: Request, payload: ChatRequest, background_tasks: 
                         None,
                         lambda: router.generate(
                             messages=dict_messages,
-                            model_name=request.model_name,
+                            model_name=effective_model_name,
                             max_new_tokens=request.max_tokens,
                             temperature=request.temperature
                         )
@@ -909,8 +994,11 @@ async def chat_stream(request: Request, payload: ChatRequest, background_tasks: 
                         SemanticCacheManager.get_instance().add_to_cache,
                         last_user_content,
                         full_response,
-                        request.model_name
+                        effective_model_name
                     )
+
+            if exact_cache_key and exact_response_cache is not None and full_response:
+                exact_response_cache.put(exact_cache_key, full_response)
 
             if request.image_mode:
                 # Görüntü modunda önceki streamlenen chunk'ları önemsemiyoruz,
@@ -936,9 +1024,9 @@ async def chat_stream(request: Request, payload: ChatRequest, background_tasks: 
                 session_id = request.session_id or f"guest_sess_{uuid.uuid4().hex[:8]}"
 
             if request.use_mem0 and last_user_content:
-                background_tasks.add_task(mem0_manager.add_interaction, last_user_content, full_response, user_id=request.user_id, router=router, eval_model=request.model_name)
+                background_tasks.add_task(mem0_manager.add_interaction, last_user_content, full_response, user_id=request.user_id, router=router, eval_model=effective_model_name)
 
-            yield f"data: {json.dumps({'chunk': '', 'done': True, 'session_id': session_id, 'sources': sources, 'web_research': meta.get('web_research', {})})}\n\n"
+            yield f"data: {json.dumps({'chunk': '', 'done': True, 'session_id': session_id, 'sources': sources, 'web_research': meta.get('web_research', {}), **routing_metadata(request.model_name, effective_model_name, routing_profile)})}\n\n"
 
         except Exception as e:
             logger.error(f"Stream hatası: {traceback.format_exc()}")
@@ -1267,7 +1355,11 @@ def update_settings(req: SettingsRequest, request: Request):
             Config.set_anthropic_api_key(req.anthropic_api_key)
         if req.openrouter_api_key:
             Config.set_openrouter_api_key(req.openrouter_api_key)
-        registry.scan_models()
+        registry.refresh_models(
+            Config.FREE_LLM_CATALOG_PATH,
+            catalog_enabled=Config.FREE_LLM_CATALOG_ENABLED,
+            allowed_engines=Config.configured_free_llm_engines(),
+        )
         return {"status": "success", "message": "Ayarlar güncellendi ve modeller yeniden tarandı."}
     except Exception as e:
         logger.error(f"Ayarlar güncellenirken hata: {e}")
