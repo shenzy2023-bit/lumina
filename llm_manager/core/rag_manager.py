@@ -248,8 +248,8 @@ class RAGManager:
             "chunks": len(chunks),
         }
 
-    def query(self, question: str, user_id: str = "default") -> str:
-        """Retrieve top-k relevant chunks via BM25 + Dense Hybrid Search (RRF) and return formatted context string."""
+    def _retrieve_hits(self, question: str, user_id: str = "default") -> List[Dict[str, Any]]:
+        """Retrieve top-k relevant chunks via BM25 + Dense Hybrid Search (RRF)."""
         from qdrant_client.models import Filter, FieldCondition, MatchValue, Prefetch, FusionQuery, Fusion
 
         dense_embedder = self._get_embedder()
@@ -284,17 +284,27 @@ class RAGManager:
         )
 
         if not results.points:
-            return ""
+            return []
 
-        context_parts = []
+        hits = []
         for hit in results.points:
-            filename = hit.payload.get("filename", "bilinmeyen")
-            text = hit.payload.get("text", "")
-            score = round(hit.score, 3)
-            context_parts.append(f"[{filename} | RRF skor={score}]\n{text}")
+            hits.append({
+                "doc_id": hit.payload.get("doc_id", ""),
+                "filename": hit.payload.get("filename", "bilinmeyen"),
+                "text": hit.payload.get("text", ""),
+                "chunk_idx": hit.payload.get("chunk_idx", 0),
+                "score": hit.score,
+            })
+        return hits
 
-        context = "\n\n---\n\n".join(context_parts)
-        return f"[RAG BAĞLAMI — Bilgi Tabanından (Hibrit BM25) Alınan İlgili Parçalar]\n{context}\n[RAG SONU]"
+    def query_with_citations(self, question: str, user_id: str = "default") -> Dict[str, Any]:
+        from llm_manager.core.rag_contract import build_rag_retrieval
+
+        return build_rag_retrieval(self._retrieve_hits(question, user_id=user_id))
+
+    def query(self, question: str, user_id: str = "default") -> str:
+        """Legacy context-only query interface retained for existing callers."""
+        return self.query_with_citations(question, user_id=user_id)["context"]
 
     def list_documents(self, user_id: str = "default") -> List[Dict]:
         return [

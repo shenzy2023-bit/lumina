@@ -17,7 +17,7 @@ import ipaddress
 import socket
 import subprocess
 import tempfile
-from typing import TYPE_CHECKING, List, Dict, Any, Optional, AsyncGenerator, Union
+from typing import TYPE_CHECKING, List, Dict, Any, Optional, AsyncGenerator, Union, Callable
 
 from fastapi import FastAPI, HTTPException, BackgroundTasks, Request, UploadFile, File, Form
 from fastapi.responses import StreamingResponse, JSONResponse
@@ -71,6 +71,7 @@ from llm_manager.core.council_manager import CouncilManager
 from llm_manager.core.admin_manager import AdminManager
 from llm_manager.core.persona_manager import PersonaManager
 from llm_manager.core.web_research import bounded_search_query, classify_query
+from llm_manager.core.rag_contract import build_rag_status
 
 LOW_MEMORY_MODE = os.getenv(
     "LOW_MEMORY_MODE",
@@ -280,6 +281,13 @@ async def health_check():
         }
     }
 
+
+@app.get("/api/rag/status")
+def rag_status():
+    """Expose a stable client contract for RAG availability."""
+    reason = None if rag_manager is not None else ("low_memory_mode" if LOW_MEMORY_MODE else "unavailable")
+    return build_rag_status(enabled=rag_manager is not None, reason=reason)
+
 # ─── Helpers ──────────────────────────────────────────────────────────────────
 
 def _session_identity(http_request: Request) -> tuple[str, str]:
@@ -339,11 +347,17 @@ Adım 3: Sadece nihai insanlaştırılmış metni ver."""
         dict_messages.insert(0, {"role": "system", "content": request.system_prompt})
 
 
-async def _build_context(request: ChatRequest, dict_messages: list, status_callback=None) -> None:
+async def _build_context(request: ChatRequest, dict_messages: list, status_callback=None) -> dict:
     """Add URL crawl, Mem0, RAG context to last user message (mutates in-place)."""
     last_user_msg = next((m for m in reversed(dict_messages) if m["role"] == "user"), None)
+    rag_reason = None if rag_manager is not None else ("low_memory_mode" if LOW_MEMORY_MODE else "unavailable")
+    rag_metadata = {
+        "requested": request.use_rag,
+        **build_rag_status(enabled=rag_manager is not None, reason=rag_reason),
+        "citations": [],
+    }
     if not last_user_msg:
-        return
+        return {"rag": rag_metadata}
 
     combined_context = ""
 
@@ -362,13 +376,27 @@ async def _build_context(request: ChatRequest, dict_messages: list, status_callb
             await status_callback("Kurumsal hafıza (RAG) taranıyor...")
         try:
             loop = asyncio.get_running_loop()
-            rag_context = await loop.run_in_executor(None, lambda: rag_manager.query(last_user_msg["content"], user_id=request.user_id or "default_user"))
+            retrieval = await loop.run_in_executor(None, lambda: rag_manager.query_with_citations(last_user_msg["content"], user_id=request.user_id or "default_user"))
+            rag_context = retrieval["context"]
+            rag_metadata = {
+                "requested": True,
+                **build_rag_status(enabled=True),
+                "citations": retrieval["citations"],
+            }
             if rag_context:
                 combined_context += rag_context + "\n\n"
         except Exception as e:
             logger.error(f"RAG sorgu hatası: {e}")
+            rag_metadata = {
+                "requested": True,
+                **build_rag_status(enabled=False, reason="query_failed"),
+                "retryable": True,
+                "citations": [],
+            }
     elif request.use_rag and LOW_MEMORY_MODE:
         logger.info("RAG isteği düşük bellek modunda atlandı.")
+        if status_callback:
+            await status_callback("Belge bağlamı düşük bellek modunda kullanılamıyor.")
 
     # URL crawling
     url_pattern = r'https?://[^\s<>()\[\]{}]+\b'
@@ -392,6 +420,7 @@ async def _build_context(request: ChatRequest, dict_messages: list, status_callb
 
     if combined_context:
         last_user_msg["content"] = combined_context + "Kullanıcı Sorusu/Mesajı:\n" + last_user_msg["content"]
+    return {"rag": rag_metadata}
 
 
 async def _apply_auto_triggers(dict_messages: list, request: ChatRequest, status_callback: Callable = None) -> dict:
@@ -700,10 +729,11 @@ async def chat(request: Request, payload: ChatRequest, background_tasks: Backgro
     last_user_content = _get_text_content(request.messages[-1].content) if request.messages else ""
 
     # Build context (Mem0 + RAG + URL crawl)
-    await _build_context(request, dict_messages)
+    context_metadata = await _build_context(request, dict_messages)
 
     # Auto-triggers
     metadata = await _apply_auto_triggers(dict_messages, request)
+    metadata["rag"] = context_metadata["rag"]
 
     # System prompt injections
     _build_system_prompt_injections(request, dict_messages)
@@ -789,8 +819,9 @@ async def chat_stream(request: Request, payload: ChatRequest, background_tasks: 
             
         async def prepare_context():
             try:
-                await _build_context(request, dict_messages, status_callback=status_cb)
+                context_metadata = await _build_context(request, dict_messages, status_callback=status_cb)
                 meta = await _apply_auto_triggers(dict_messages, request, status_callback=status_cb)
+                meta["rag"] = context_metadata["rag"]
                 _build_system_prompt_injections(request, dict_messages)
                 return meta
             finally:
@@ -806,6 +837,7 @@ async def chat_stream(request: Request, payload: ChatRequest, background_tasks: 
             
         meta = await prep_task
         sources = meta.get("sources", [])
+        citations = meta.get("rag", {}).get("citations", [])
 
         full_response = ""
         session_id = request.session_id or ""
@@ -845,7 +877,7 @@ async def chat_stream(request: Request, payload: ChatRequest, background_tasks: 
                 if request.use_mem0 and last_user_content:
                     background_tasks.add_task(mem0_manager.add_interaction, last_user_content, full_response, user_id=request.user_id, router=router, eval_model=request.model_name)
                 
-                yield f"data: {json.dumps({'chunk': '', 'done': True, 'session_id': session_id, 'sources': sources, 'web_research': meta.get('web_research', {})})}\n\n"
+                yield f"data: {json.dumps({'chunk': '', 'done': True, 'session_id': session_id, 'sources': sources, 'citations': citations, 'rag': meta.get('rag', {}), 'web_research': meta.get('web_research', {})})}\n\n"
                 return # End stream generator for council mode
 
             is_cacheable = (
@@ -938,7 +970,7 @@ async def chat_stream(request: Request, payload: ChatRequest, background_tasks: 
             if request.use_mem0 and last_user_content:
                 background_tasks.add_task(mem0_manager.add_interaction, last_user_content, full_response, user_id=request.user_id, router=router, eval_model=request.model_name)
 
-            yield f"data: {json.dumps({'chunk': '', 'done': True, 'session_id': session_id, 'sources': sources, 'web_research': meta.get('web_research', {})})}\n\n"
+            yield f"data: {json.dumps({'chunk': '', 'done': True, 'session_id': session_id, 'sources': sources, 'citations': citations, 'rag': meta.get('rag', {}), 'web_research': meta.get('web_research', {})})}\n\n"
 
         except Exception as e:
             logger.error(f"Stream hatası: {traceback.format_exc()}")

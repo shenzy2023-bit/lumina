@@ -32,6 +32,9 @@ jobs:
         run: |
           pip install ruff mypy pydantic fastapi
 
+      - name: 🧪 Run backend contract tests
+        run: python -m unittest discover -s tests_backend -p 'test_*.py'
+
       - name: 🔍 Ruff lint
         run: ruff check llm_manager/ app.py --ignore E501,E402,F401
 
