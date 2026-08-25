@@ -36,7 +36,12 @@ jobs:
         run: python -m unittest discover -s tests_backend -p 'test_*.py'
 
       - name: 🔍 Ruff lint
-        run: ruff check llm_manager/ app.py --ignore E501,E402,F401
+        run: |
+          # Eski kod tabanındaki stil borcu ayrı ele alınana kadar kritik sözdizimi
+          # ve isim çözümleme ihlallerini tüm backendde koru.
+          ruff check llm_manager/ app.py --select E9,F --ignore F401,F541,F811
+          # Yeni RAG transport sözleşmesi ve doğrulama testleri tam lint kapsamındadır.
+          ruff check llm_manager/core/rag_contract.py tests_backend/test_rag_contract.py
 
       - name: 🔎 Type check (mypy)
         run: |

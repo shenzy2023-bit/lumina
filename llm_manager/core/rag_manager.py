@@ -248,15 +248,22 @@ class RAGManager:
             "chunks": len(chunks),
         }
 
-    def _retrieve_hits(self, question: str, user_id: str = "default") -> List[Dict[str, Any]]:
+    def _retrieve_hits(self, question: str, user_id: str = "default") -> list[dict[str, Any]]:
         """Retrieve top-k relevant chunks via BM25 + Dense Hybrid Search (RRF)."""
-        from qdrant_client.models import Filter, FieldCondition, MatchValue, Prefetch, FusionQuery, Fusion
+        from qdrant_client.models import (
+            FieldCondition,
+            Filter,
+            Fusion,
+            FusionQuery,
+            MatchValue,
+            Prefetch,
+        )
 
         dense_embedder = self._get_embedder()
         sparse_embedder = self._get_sparse_embedder()
         
         d_vec = dense_embedder.encode([question], show_progress_bar=False)[0].tolist()
-        s_vec = list(sparse_embedder.embed([question]))[0]
+        s_vec = next(iter(sparse_embedder.embed([question])))
         
         client = self._get_client()
 
@@ -297,7 +304,7 @@ class RAGManager:
             })
         return hits
 
-    def query_with_citations(self, question: str, user_id: str = "default") -> Dict[str, Any]:
+    def query_with_citations(self, question: str, user_id: str = "default") -> dict[str, Any]:
         from llm_manager.core.rag_contract import build_rag_retrieval
 
         return build_rag_retrieval(self._retrieve_hits(question, user_id=user_id))

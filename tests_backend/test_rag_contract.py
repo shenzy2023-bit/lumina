@@ -1,7 +1,11 @@
 import unittest
 from pathlib import Path
 
-from llm_manager.core.rag_contract import build_rag_status, build_rag_citations, build_rag_retrieval
+from llm_manager.core.rag_contract import (
+    build_rag_citations,
+    build_rag_retrieval,
+    build_rag_status,
+)
 from llm_manager.core.rag_manager import RAGManager
 
 

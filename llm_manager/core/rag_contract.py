@@ -1,6 +1,7 @@
 """Stable transport contracts for RAG availability and document citations."""
 
-from typing import Any, Iterable
+from collections.abc import Iterable
+from typing import Any
 
 
 def build_rag_status(enabled: bool, reason: str | None = None) -> dict[str, Any]:
