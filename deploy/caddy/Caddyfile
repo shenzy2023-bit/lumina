@@ -1,0 +1,8 @@
+# Lumina Backend — Caddy reverse proxy with automatic HTTPS (Let's Encrypt)
+# Replace api.yourdomain.com with your real domain, then point its A record
+# to the Oracle VM public IP before first start.
+
+api.lumina.example {
+    reverse_proxy backend:8019
+    encode gzip
+}

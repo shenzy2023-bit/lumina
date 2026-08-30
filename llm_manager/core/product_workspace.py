@@ -281,8 +281,16 @@ class ProjectManager:
         getter = getattr(mem0_manager, "_get_memory_instance", None)
         if not callable(getter):
             return []
+        from llm_manager.core.api_key_manager import ApiKeyManager
+        manager = ApiKeyManager.get_instance()
+        keys = manager.pools.get("gemini", [])
+        if not keys:
+            return []
         try:
-            memory = getter(user_id)
+            # Use the first configured Gemini key for the vector-store instance;
+            # user_id is the Mem0 namespace (per-user memories).
+            api_key = keys[0]["key"]
+            memory = getter(api_key)
             raw = memory.get_all(user_id=user_id)
             records = raw.get("results", raw) if isinstance(raw, dict) else raw
             return [item for item in (self._memory_to_dict(value) for value in (records or [])) if item["memory"]]

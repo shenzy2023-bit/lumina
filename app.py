@@ -70,6 +70,7 @@ from llm_manager.core.system_monitor import get_system_stats
 from llm_manager.core.council_manager import CouncilManager
 from llm_manager.core.admin_manager import AdminManager
 from llm_manager.core.persona_manager import PersonaManager
+from llm_manager.core.auth_routes import register_auth_routes
 from llm_manager.core.web_research import bounded_search_query, classify_query
 from llm_manager.core.rag_contract import build_rag_status
 
@@ -173,6 +174,7 @@ browser_agent = BrowserAgent() if BrowserAgent else None
 admin_manager = AdminManager(session_manager=session_manager, model_registry=registry)
 mem0_manager = Mem0Manager.get_instance()
 register_product_workspace_routes(app, session_manager, mem0_manager)
+register_auth_routes(app, session_manager)
 rag_manager = RAGManager.get_instance() if RAGManager else None
 persona_manager = PersonaManager()
 

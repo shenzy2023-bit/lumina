@@ -106,7 +106,12 @@ class SessionManager:
         if not client:
             return []
         try:
-            rows = client.table("sessions").select("*").eq("agent_id", model_name).eq("user_id", user_id).order("updated_at", desc=True).execute().data
+            query = client.table("sessions").select("*").eq("user_id", user_id).order("updated_at", desc=True)
+            # Empty model_name means "all sessions for this user" — used by the
+            # mobile app so every session shows after login regardless of agent.
+            if model_name:
+                query = query.eq("agent_id", model_name)
+            rows = query.execute().data
             return [{**row, "runs": []} for row in rows]
         except Exception as exc:
             logger.error("Model oturumları okunamadı: %s", exc)
