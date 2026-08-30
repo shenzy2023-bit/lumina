@@ -1,0 +1,37 @@
+# ─── Lumina Backend — Hugging Face Spaces Dockerfile ──────────────────────
+# HF Spaces automatically sets PORT=7860 and expects the app on that port.
+# LOW_MEMORY_MODE=true disables heavy components (browser, crawl, RAG, cache)
+# so the app fits the free CPU tier (2 vCPU, 16 GB RAM).
+# ────────────────────────────────────────────────────────────────────────────
+
+FROM python:3.11-slim
+
+WORKDIR /app
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ffmpeg curl git \
+    && rm -rf /var/lib/apt/lists/*
+
+# Copy requirements and install
+COPY requirements-hf.txt .
+RUN pip install --no-cache-dir -r requirements-hf.txt
+
+# Copy application source
+COPY llm_manager/ ./llm_manager/
+COPY app.py main.py ./
+COPY settings.json ./
+
+RUN mkdir -p static rag_vectorstore mem0_db logs
+
+ENV PYTHONIOENCODING=utf-8
+ENV PYTHONUTF8=1
+ENV LOW_MEMORY_MODE=true
+ENV MAX_ACTIVE_VOICE_BOTS=0
+
+EXPOSE 7860
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
+    CMD curl -f http://localhost:7860/health || exit 1
+
+# HF Spaces sets PORT=7860; use $PORT so it's configurable
+CMD ["sh", "-c", "uvicorn app:app --host 0.0.0.0 --port ${PORT:-7860} --workers 2"]

@@ -21,7 +21,7 @@ services:
       - lumina_mem0:/app/mem0_db
       - lumina_rag:/app/rag_vectorstore
       - lumina_logs:/app/logs
-      - ./settings.json:/app/settings.json:ro
+      # settings.json optional; missing file falls back to env vars
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8019/health"]
       interval: 30s
