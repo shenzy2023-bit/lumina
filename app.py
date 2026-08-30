@@ -113,15 +113,23 @@ class JSONFormatter(logging.Formatter):
             log_obj["exception"] = self.formatException(record.exc_info)
         return json.dumps(log_obj, ensure_ascii=False)
 
-file_handler = logging.FileHandler("app.log", encoding="utf-8")
-file_handler.setFormatter(JSONFormatter())
+# Use /tmp for serverless environments (Vercel, etc.) where the cwd is read-only.
+_log_path = "/tmp/app.log" if not os.access(".", os.W_OK) else "app.log"
+handlers = []
+try:
+    _fh = logging.FileHandler(_log_path, encoding="utf-8")
+    _fh.setFormatter(JSONFormatter())
+    handlers.append(_fh)
+except (OSError, PermissionError):
+    pass
 
-stream_handler = logging.StreamHandler()
-stream_handler.setFormatter(JSONFormatter())
+_stream = logging.StreamHandler()
+_stream.setFormatter(JSONFormatter())
+handlers.append(_stream)
 
 logging.basicConfig(
     level=logging.INFO,
-    handlers=[file_handler, stream_handler]
+    handlers=handlers
 )
 logger = logging.getLogger(__name__)
 

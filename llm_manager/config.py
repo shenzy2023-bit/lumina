@@ -1,7 +1,13 @@
 import os
 import json
 
-SETTINGS_FILE = os.path.join(os.path.dirname(os.path.dirname(__file__)), "settings.json")
+def _settings_path():
+    base = os.path.dirname(os.path.dirname(__file__))
+    if not os.access(base, os.W_OK):
+        return os.path.join("/tmp", "settings.json")
+    return os.path.join(base, "settings.json")
+
+SETTINGS_FILE = _settings_path()
 
 class Config:
     # Varsayılan değerler

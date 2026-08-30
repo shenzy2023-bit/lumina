@@ -3,7 +3,13 @@ import os
 import uuid
 from typing import List, Dict
 
-PERSONAS_FILE = os.path.join(os.path.dirname(__file__), "personas.json")
+def _personas_path():
+    base = os.path.dirname(__file__)
+    if not os.access(base, os.W_OK):
+        return os.path.join("/tmp", "personas.json")
+    return os.path.join(base, "personas.json")
+
+PERSONAS_FILE = _personas_path()
 
 class PersonaManager:
     @staticmethod

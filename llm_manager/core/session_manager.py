@@ -156,6 +156,9 @@ class SessionManager:
     def _get_shared_links_path(self):
         import os
         base_dir = os.path.dirname(os.path.abspath(__file__))
+        # Serverless (Vercel) cwd read-only → use /tmp; share links are ephemeral.
+        if not os.access(base_dir, os.W_OK):
+            return os.path.join("/tmp", "public_links.json")
         return os.path.join(base_dir, "public_links.json")
 
     def _load_shared_links(self):
