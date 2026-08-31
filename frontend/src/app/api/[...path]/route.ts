@@ -7,11 +7,8 @@ const BACKEND_URL = process.env.BACKEND_URL || 'https://luminabackend-xi.vercel.
 // A plain next.config.ts `rewrites` rule buffers the stream on Vercel, which
 // made the message hang in "waiting" state.
 
-export async function handler(
-  request: NextRequest,
-  { params }: { params: Promise<{ path: string[] }> },
-) {
-  const { path } = await params
+async function proxy(request: NextRequest, ctx: { params: Promise<{ path: string[] }> }) {
+  const { path } = await ctx.params
   const pathname = Array.isArray(path) ? path.join('/') : String(path ?? '')
 
   const url = `${BACKEND_URL}/api/${pathname}${request.nextUrl.search}`
@@ -24,7 +21,7 @@ export async function handler(
   const init: RequestInit = {
     method: request.method,
     headers,
-    // @ts-expect-error body may be a ReadableStream
+    // @ts-expect-error request.body may be a ReadableStream
     body: ['GET', 'HEAD'].includes(request.method) ? undefined : request.body,
     cache: 'no-store',
     redirect: 'manual',
@@ -51,10 +48,4 @@ export async function handler(
   })
 }
 
-export const GET = handler
-export const POST = handler
-export const PUT = handler
-export const DELETE = handler
-export const PATCH = handler
-export const OPTIONS = handler
-export const HEAD = handler
+export { proxy as GET, proxy as POST, proxy as PUT, proxy as DELETE, proxy as PATCH, proxy as OPTIONS, proxy as HEAD }
