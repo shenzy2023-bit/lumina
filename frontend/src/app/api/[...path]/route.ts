@@ -18,10 +18,17 @@ async function proxy(request: NextRequest, ctx: { params: Promise<{ path: string
   headers.delete('connection')
   headers.delete('content-length')
 
+  // Buffer the request body: chat payloads are small, and passing a
+  // ReadableStream through fetch() requires duplex: 'half' (Node 18+),
+  // which is fragile inside Next.js route handlers.
+  const bodyBuffer = ['GET', 'HEAD'].includes(request.method)
+    ? undefined
+    : await request.arrayBuffer()
+
   const init: RequestInit = {
     method: request.method,
     headers,
-    body: ['GET', 'HEAD'].includes(request.method) ? undefined : request.body,
+    body: bodyBuffer,
     cache: 'no-store',
     redirect: 'manual',
   }
