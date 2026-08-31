@@ -76,7 +76,9 @@ from llm_manager.core.rag_contract import build_rag_status
 
 LOW_MEMORY_MODE = os.getenv(
     "LOW_MEMORY_MODE",
-    "true" if (os.getenv("RENDER") or os.getenv("RENDER_SERVICE_ID")) else "false",
+    "true"
+    if (os.getenv("RENDER") or os.getenv("RENDER_SERVICE_ID") or os.getenv("VERCEL"))
+    else "false",
 ).lower() in {"1", "true", "yes", "on"}
 MAX_ACTIVE_VOICE_BOTS = max(
     0,
@@ -90,10 +92,17 @@ if TYPE_CHECKING:
     from llm_manager.core.semantic_cache import SemanticCacheManager
 
 if not LOW_MEMORY_MODE:
-    from llm_manager.core.browser_agent import BrowserAgent
-    from llm_manager.core.crawler_manager import CrawlerManager
-    from llm_manager.core.rag_manager import RAGManager
-    from llm_manager.core.semantic_cache import SemanticCacheManager
+    try:
+        from llm_manager.core.browser_agent import BrowserAgent
+        from llm_manager.core.crawler_manager import CrawlerManager
+        from llm_manager.core.rag_manager import RAGManager
+        from llm_manager.core.semantic_cache import SemanticCacheManager
+    except Exception as _import_err:
+        logger.warning("Ağır bileşenler yüklenemedi (devre dışı): %s", _import_err)
+        BrowserAgent = None
+        CrawlerManager = None
+        RAGManager = None
+        SemanticCacheManager = None
 else:
     BrowserAgent = None
     CrawlerManager = None
