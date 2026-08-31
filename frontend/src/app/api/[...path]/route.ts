@@ -21,7 +21,6 @@ async function proxy(request: NextRequest, ctx: { params: Promise<{ path: string
   const init: RequestInit = {
     method: request.method,
     headers,
-    // @ts-expect-error request.body may be a ReadableStream
     body: ['GET', 'HEAD'].includes(request.method) ? undefined : request.body,
     cache: 'no-store',
     redirect: 'manual',
