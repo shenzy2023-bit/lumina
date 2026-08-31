@@ -1,13 +1,9 @@
 {
-  "version": 2,
+  "$schema": "https://openapi.vercel.sh/vercel.json",
   "functions": {
-    "api/index.py": {
+    "app.py": {
       "maxDuration": 60,
-      "memory": 1024,
-      "runtime": "python3.12"
+      "excludeFiles": "{frontend/**,tests_backend/**,nginx/**,scripts/**,static/**,*.bat,*.md,docs/**,*.bundle,*.bundle.js,*.png,*.xml,*.db*}"
     }
-  },
-  "rewrites": [
-    { "source": "/(.*)", "destination": "/api/index.py" }
-  ]
+  }
 }
