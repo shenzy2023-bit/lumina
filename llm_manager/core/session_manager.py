@@ -202,7 +202,12 @@ class SessionManager:
     def get_shared_session(self, public_id: str) -> Optional[Dict[str, Any]]:
         links = self._load_shared_links()
         info = links.get(public_id)
-        if info and int(time.time()) - int(info.get("created_at", 0)) > int(os.getenv("SHARED_LINK_TTL_SECONDS", "604800")):
+        _ttl_raw = os.getenv("SHARED_LINK_TTL_SECONDS", "604800").strip()
+        try:
+            _ttl = int(_ttl_raw)
+        except (TypeError, ValueError):
+            _ttl = 604800
+        if info and int(time.time()) - int(info.get("created_at", 0)) > _ttl:
             links.pop(public_id, None)
             self._save_shared_links(links)
             return None
