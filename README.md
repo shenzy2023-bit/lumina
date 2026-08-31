@@ -35,6 +35,40 @@ RAG kullanılabilirliği `LOW_MEMORY_MODE` ile kontrol edilir. Bu değişken `tr
 
 > RAG indeksini Docker container katmanında veya Git deposunda tutmayın. Container yeniden oluşturulduğunda katman değişiklikleri kalıcı değildir; doküman içerikleri de gizli olabileceği için Git’e uygun değildir.
 
+## Vercel dağıtımı (önerilen)
+
+Lumina backend artık Vercel'e dağıtılır (kredi kartı gerekmez, 7/24 çalışır, UptimeRobot gerekmez).
+
+### Tek tıkla dağıt
+
+1. **Fork et** veya kendi repo'na clone'la: `shenzy2023-bit/lumina`
+2. **Vercel'de** → Add New Project → GitHub repo'nu seç → **Framework Preset:** FastAPI (otomatik algılanır)
+3. **Environment Variables** ekle:
+
+| Değişken | Değer |
+|---|---|
+| `GEMINI_API_KEY` | Gemini API anahtarın |
+| `GROQ_API_KEY` | Groq API anahtarın (STT için) |
+| `OPENROUTER_API_KEY` | OpenRouter anahtarların (virgülle) |
+| `NEXT_PUBLIC_SUPABASE_URL` | Supabase proje URL |
+| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Supabase publishable key |
+| `ADMIN_SECRET_KEY` | Uzun rastgele değer (`openssl rand -hex 32`) |
+
+4. **Deploy** → Saniyeler içinde `https://projen.vercel.app` adresinde canlı
+
+### Doğrulama
+
+```bash
+curl https://projen.vercel.app/health
+# → {"status":"ok","version":"2.0.0"}
+curl https://projen.vercel.app/api/health
+# → {"status":"ok","version":"3.0.0",...}
+```
+
+> Vercel'de SSE streaming (token-token yanıt) kısmen desteklenir; JSON fallback otomatik devreye girer.
+
+---
+
 ## Yerelde hızlı başlangıç
 
 ### Gereksinimler
