@@ -202,6 +202,7 @@ export interface ChatMessage {
   modelName2?: string
   streamingError?: boolean
   streamingError2?: boolean
+  streaming?: boolean
   statusMessage?: string
   created_at: number
   time?: string
