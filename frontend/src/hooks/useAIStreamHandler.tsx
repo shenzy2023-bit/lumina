@@ -268,6 +268,17 @@ const useAIChatStreamHandler = () => {
                     return newMessages
                   })
                 }
+                // Clear the streaming flag so the "Lumina düşünüyor" loader
+                // disappears once the stream is complete.
+                setMessages((prevMessages) => {
+                  const newMessages = [...prevMessages]
+                  const lastMessage = newMessages[newMessages.length - 1]
+                  if (lastMessage && lastMessage.role === 'agent') {
+                    lastMessage.streaming = false
+                    lastMessage.statusMessage = undefined
+                  }
+                  return newMessages
+                })
               }
             } catch {
               // Incomplete JSON — wait for next chunk
