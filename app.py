@@ -182,7 +182,9 @@ if RATE_LIMIT_ENABLED:
 
 # ─── Component Init ────────────────────────────────────────────────────────────
 registry = ModelRegistry()
-registry.scan_models()
+# scan_models() is intentionally NOT called at import time:
+# Vercel cold start may kill the function during the network probes.
+# list_models()/get_model_info() trigger the scan lazily on first request.
 router = Router(registry)
 SUPABASE_URL = os.environ.get("NEXT_PUBLIC_SUPABASE_URL", "https://REDACTED_PROJECT.supabase.co")
 SUPABASE_KEY = os.environ.get("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", "REDACTED_SUPABASE_PUBLISHABLE_KEY")
