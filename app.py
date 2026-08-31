@@ -80,9 +80,22 @@ LOW_MEMORY_MODE = os.getenv(
     if (os.getenv("RENDER") or os.getenv("RENDER_SERVICE_ID") or os.getenv("VERCEL"))
     else "false",
 ).lower() in {"1", "true", "yes", "on"}
+
+
+def _env_int(name: str, default: int) -> int:
+    """Parse an int env var, tolerating empty/whitespace/garbage values."""
+    raw = os.getenv(name, "").strip()
+    if not raw:
+        return default
+    try:
+        return int(raw)
+    except (TypeError, ValueError):
+        return default
+
+
 MAX_ACTIVE_VOICE_BOTS = max(
     0,
-    int(os.getenv("MAX_ACTIVE_VOICE_BOTS", "0" if LOW_MEMORY_MODE else "2")),
+    _env_int("MAX_ACTIVE_VOICE_BOTS", 0 if LOW_MEMORY_MODE else 2),
 )
 
 if TYPE_CHECKING:
