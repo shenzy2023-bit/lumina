@@ -74,12 +74,18 @@ from llm_manager.core.auth_routes import register_auth_routes
 from llm_manager.core.web_research import bounded_search_query, classify_query
 from llm_manager.core.rag_contract import build_rag_status
 
-LOW_MEMORY_MODE = os.getenv(
+def _env_bool(name: str, default: bool) -> bool:
+    """Parse a boolean env var, tolerating empty/whitespace/garbage values."""
+    raw = os.getenv(name, "").strip().lower()
+    if not raw:
+        return default
+    return raw in {"1", "true", "yes", "on"}
+
+
+LOW_MEMORY_MODE = _env_bool(
     "LOW_MEMORY_MODE",
-    "true"
-    if (os.getenv("RENDER") or os.getenv("RENDER_SERVICE_ID") or os.getenv("VERCEL"))
-    else "false",
-).lower() in {"1", "true", "yes", "on"}
+    True if (os.getenv("RENDER") or os.getenv("RENDER_SERVICE_ID") or os.getenv("VERCEL")) else False,
+)
 
 
 def _env_int(name: str, default: int) -> int:
@@ -111,7 +117,9 @@ if not LOW_MEMORY_MODE:
         from llm_manager.core.rag_manager import RAGManager
         from llm_manager.core.semantic_cache import SemanticCacheManager
     except Exception as _import_err:
-        logger.warning("Ağır bileşenler yüklenemedi (devre dışı): %s", _import_err)
+        # `logger` is not defined yet at this point in the module — use the
+        # logging module directly to avoid a NameError on cold start.
+        logging.getLogger(__name__).warning("Ağır bileşenler yüklenemedi (devre dışı): %s", _import_err)
         BrowserAgent = None
         CrawlerManager = None
         RAGManager = None
