@@ -188,7 +188,12 @@ app = FastAPI(
 
 CODE_EXECUTION_ENABLED = os.getenv("ENABLE_CODE_EXECUTION", "false").lower() in {"1", "true", "yes"}
 
-cors_origins = [origin.strip() for origin in os.getenv("CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000").split(",") if origin.strip()]
+cors_origins_raw = os.getenv("CORS_ORIGINS", "*").strip()
+if cors_origins_raw == "*" or not cors_origins_raw:
+    cors_origins = ["*"]
+else:
+    cors_origins = [origin.strip() for origin in cors_origins_raw.split(",") if origin.strip()]
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=cors_origins,
@@ -407,10 +412,16 @@ async def _build_context(request: ChatRequest, dict_messages: list, status_callb
     if request.use_mem0:
         if status_callback:
             await status_callback("Kişisel hafıza (Mem0) taranıyor...")
-        loop = asyncio.get_running_loop()
-        mem_context = await loop.run_in_executor(None, lambda: mem0_manager.get_context(last_user_msg["content"], user_id=request.user_id or "default_user"))
-        if mem_context:
-            combined_context += mem_context + "\n\n"
+        try:
+            loop = asyncio.get_running_loop()
+            mem_context = await asyncio.wait_for(
+                loop.run_in_executor(None, lambda: mem0_manager.get_context(last_user_msg["content"], user_id=request.user_id or "default_user")),
+                timeout=2.5
+            )
+            if mem_context:
+                combined_context += mem_context + "\n\n"
+        except Exception as e:
+            logger.warning(f"Mem0 hafıza tarama zaman aşımı veya hata: {e}")
 
     # RAG context
     if request.use_rag and rag_manager is not None:

@@ -144,6 +144,11 @@ class Mem0Manager:
         eval_model=None,
     ):
         del router, eval_model
+        qdrant_url = os.environ.get("QDRANT_URL", "").strip()
+        qdrant_api_key = os.environ.get("QDRANT_API_KEY", "").strip()
+        if not qdrant_url or not qdrant_api_key:
+            return
+
         if not self.should_store_interaction(user_message, assistant_message):
             logger.debug("Mem0: kalıcı bilgi sinyali yok; yazma atlandı.")
             return
@@ -194,6 +199,11 @@ class Mem0Manager:
         return Mem0Manager._normalise_text(text), score
 
     def get_context(self, query: str, user_id: str = "default_user") -> str:
+        qdrant_url = os.environ.get("QDRANT_URL", "").strip()
+        qdrant_api_key = os.environ.get("QDRANT_API_KEY", "").strip()
+        if not qdrant_url or not qdrant_api_key:
+            return ""
+
         query = self._bounded_text(query, 1200)
         if len(query) < 3:
             return ""

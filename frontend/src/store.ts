@@ -216,7 +216,7 @@ export const useStore = create<Store>()(
       setIsGrammarChecker: (val) => set(() => ({ isGrammarChecker: val })),
       isReasoning: false,
       setIsReasoning: (val) => set(() => ({ isReasoning: val })),
-      isMem0: true,
+      isMem0: false,
       setIsMem0: (val) => set(() => ({ isMem0: val })),
       isMobileSidebarOpen: false,
       setIsMobileSidebarOpen: (isOpen) => set(() => ({ isMobileSidebarOpen: isOpen })),

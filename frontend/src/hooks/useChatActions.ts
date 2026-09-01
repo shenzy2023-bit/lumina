@@ -65,7 +65,7 @@ const useChatActions = () => {
         setAgents(agents)
         
         if (!agentId) {
-          const defaultAgent = agents.find(a => a.id.includes('gemini-3.6-flash') || a.id.includes('gemini-1.5-flash') || a.id.includes('flash')) || agents[0]
+          const defaultAgent = agents.find(a => a.id === 'gemini/gemini-2.5-flash' || a.id.includes('gemini-2.5-flash') || a.id.includes('gemini-1.5-flash') || a.id.includes('flash')) || agents[0]
           setAgentId(defaultAgent.id)
           setSelectedModel(defaultAgent.id)
         } else {
@@ -73,7 +73,7 @@ const useChatActions = () => {
           if (agent) {
             setSelectedModel(agent.id)
           } else {
-            const defaultAgent = agents.find(a => a.id.includes('gemini-3.6-flash') || a.id.includes('gemini-1.5-flash') || a.id.includes('flash')) || agents[0]
+            const defaultAgent = agents.find(a => a.id === 'gemini/gemini-2.5-flash' || a.id.includes('gemini-2.5-flash') || a.id.includes('gemini-1.5-flash') || a.id.includes('flash')) || agents[0]
             setAgentId(defaultAgent.id)
             setSelectedModel(defaultAgent.id)
           }

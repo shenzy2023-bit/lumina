@@ -78,14 +78,14 @@ class GeminiEngine(BaseEngine):
                 except Exception as exc:
                     last_error = exc
                     err_msg = str(exc).lower()
-                    if "429" in err_msg or "quota" in err_msg or "exhausted" in err_msg:
-                        logger.warning(f"Gemini Key Rate Limit yedi, soğumaya alınıyor...")
+                    if "429" in err_msg or "quota" in err_msg or "exhausted" in err_msg or "503" in err_msg or "unavailable" in err_msg:
+                        logger.warning(f"Gemini Key Rate Limit / 503 yedi ({err_msg[:60]}), sonraki anahtara geçiliyor...")
                         manager.set_key_cooldown("gemini", key, cooldown_seconds=60)
                         continue # Try again with next key
                     else:
-                        raise # Not a rate limit error, raise immediately
+                        raise # Not a recoverable rate limit error, raise immediately
 
-        raise RuntimeError(f"Gemini motoru ile tüm API Key denemeleri başarısız: {last_error}") from last_error
+        raise RuntimeError(f"Gemini yanıt veremedi ({last_error}). Lütfen başka bir model seçerek tekrar deneyin.") from last_error
 
     async def stream_generate(self, messages: list, max_new_tokens: int = 256, **kwargs: Any):
         contents, system_instruction = self._contents(messages)
@@ -127,14 +127,14 @@ class GeminiEngine(BaseEngine):
                 except Exception as exc:
                     last_error = exc
                     err_msg = str(exc).lower()
-                    if "429" in err_msg or "quota" in err_msg or "exhausted" in err_msg:
-                        logger.warning(f"Gemini Key Rate Limit yedi (Stream), soğumaya alınıyor...")
+                    if "429" in err_msg or "quota" in err_msg or "exhausted" in err_msg or "503" in err_msg or "unavailable" in err_msg:
+                        logger.warning(f"Gemini Key Rate Limit / 503 yedi ({err_msg[:60]}), sonraki anahtara geçiliyor...")
                         manager.set_key_cooldown("gemini", key, cooldown_seconds=60)
                         continue
                     else:
                         raise
                         
-        raise RuntimeError(f"Gemini motoru ile tüm stream denemeleri başarısız: {last_error}") from last_error
+        raise RuntimeError(f"Gemini modeli şu anda yoğun/kullanılamıyor ({last_error}). Lütfen başka bir model seçin.") from last_error
 
     def unload(self) -> None:
         pass

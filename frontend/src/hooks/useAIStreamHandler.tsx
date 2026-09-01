@@ -65,7 +65,8 @@ const useAIChatStreamHandler = () => {
         role: 'agent',
         content: '',
         created_at: Math.floor(Date.now() / 1000) + 1,
-        streamingError: false
+        streamingError: false,
+        streaming: true
       })
 
       try {
@@ -89,8 +90,11 @@ const useAIChatStreamHandler = () => {
 
         const attachedImagesPayload = attachedImagesStore.length > 0 ? attachedImagesStore.map(img => img.dataUrl) : undefined
 
+        const fallbackModel = useStore.getState().agents[0]?.id || 'gemini/gemini-2.5-flash'
+        const effectiveModel = selectedModel || fallbackModel
+
         const requestData = {
-          model_name: selectedModel,
+          model_name: effectiveModel,
           messages: messagesToSend,
           max_tokens: 4096,
           attached_images: attachedImagesPayload,
@@ -234,21 +238,25 @@ const useAIChatStreamHandler = () => {
                   const newMessages = [...prevMessages]
                   const lastMessage = newMessages[newMessages.length - 1]
                   if (lastMessage && lastMessage.role === 'agent') {
+                    lastMessage.streaming = false
+                    lastMessage.statusMessage = undefined
                     lastMessage.streamingError = true
-                    lastMessage.content = `Hata: ${parsed.error}`
+                    lastMessage.content = parsed.error
                   }
                   return newMessages
                 })
+                setIsStreaming(false)
                 return
               }
 
-              if (parsed.chunk && !parsed.done) {
+              if (parsed.chunk !== undefined && !parsed.done) {
                 setMessages((prevMessages) => {
                   const newMessages = [...prevMessages]
                   const lastMessage = newMessages[newMessages.length - 1]
                   if (lastMessage && lastMessage.role === 'agent') {
                     lastMessage.content = (lastMessage.content || '') + parsed.chunk
                     lastMessage.modelName = selectedModel || ''
+                    lastMessage.statusMessage = undefined
                   }
                   return newMessages
                 })
@@ -294,6 +302,8 @@ const useAIChatStreamHandler = () => {
           const newMessages = [...prevMessages]
           const lastMessage = newMessages[newMessages.length - 1]
           if (lastMessage && lastMessage.role === 'agent') {
+            lastMessage.streaming = false
+            lastMessage.statusMessage = undefined
             lastMessage.streamingError = true
             lastMessage.content = `Hata: ${error instanceof Error ? error.message : String(error)}`
           }
