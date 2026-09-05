@@ -21,20 +21,29 @@ class ModelRegistry:
     def __init__(self, models_dir: str | None = None):
         self.models_dir = models_dir or Config.MODELS_DIR
         self.models: Dict[str, Dict[str, Any]] = {}
+        import threading
+        self._lock = threading.Lock()
 
     def _register(self, name: str, engine: str, **extra: Any) -> None:
-        self.models[name] = {
-            "path": "cloud" if engine != "ollama" else os.getenv("OLLAMA_HOST", "http://127.0.0.1:11434"),
-            "size_gb": 0.0,
-            "recommended_engine": engine,
-            "type": "local" if engine == "ollama" else "cloud",
-            **extra,
-        }
+        with self._lock:
+            self.models[name] = {
+                "path": "cloud" if engine != "ollama" else os.getenv("OLLAMA_HOST", "http://127.0.0.1:11434"),
+                "size_gb": 0.0,
+                "recommended_engine": engine,
+                "type": "local" if engine == "ollama" else "cloud",
+                **extra,
+            }
 
     def _discover_ollama(self) -> None:
-        host = os.getenv("OLLAMA_HOST", "http://127.0.0.1:11434").rstrip("/")
+        host = os.getenv("OLLAMA_HOST", "").strip()
+        is_cloud = bool(os.getenv("VERCEL") or os.getenv("RENDER") or os.getenv("RENDER_SERVICE_ID"))
+        if is_cloud and not host:
+            return
+        if not host:
+            host = "http://127.0.0.1:11434"
+        host = host.rstrip("/")
         try:
-            response = requests.get(f"{host}/api/tags", timeout=3)
+            response = requests.get(f"{host}/api/tags", timeout=1.0)
             response.raise_for_status()
             for model in response.json().get("models", []):
                 name = model.get("name")
@@ -98,12 +107,18 @@ class ModelRegistry:
             logger.warning("OpenRouter model discovery failed: %s", exc)
 
     def scan_models(self) -> None:
-        self.models.clear()
-        self._discover_ollama()
-        self._discover_gemini()
-        self._discover_groq()
-        self._discover_anthropic()
-        self._discover_openrouter()
+        with self._lock:
+            self.models.clear()
+        from concurrent.futures import ThreadPoolExecutor
+        tasks = [
+            self._discover_ollama,
+            self._discover_gemini,
+            self._discover_groq,
+            self._discover_anthropic,
+            self._discover_openrouter,
+        ]
+        with ThreadPoolExecutor(max_workers=5) as executor:
+            list(executor.map(lambda fn: fn(), tasks))
         logger.info("Discovered %d usable models.", len(self.models))
 
     def list_models(self) -> List[Dict[str, Any]]:

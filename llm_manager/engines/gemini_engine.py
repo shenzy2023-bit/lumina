@@ -98,7 +98,6 @@ class GeminiEngine(BaseEngine):
                 if not key:
                     raise RuntimeError("Gemini için uygun API Anahtarı bulunamadı.")
                 try:
-                    import asyncio
                     client = genai.Client(api_key=key)
                     config = types.GenerateContentConfig(
                         max_output_tokens=max_new_tokens,
@@ -106,22 +105,15 @@ class GeminiEngine(BaseEngine):
                         system_instruction=system_instruction,
                     )
                     
-                    # Run the synchronous generator in a thread pool to avoid blocking the event loop
-                    loop = asyncio.get_running_loop()
+                    stream = await client.aio.models.generate_content_stream(
+                        model=self.gemini_model_id,
+                        contents=contents,
+                        config=config,
+                    )
                     
-                    def get_stream():
-                        return client.models.generate_content_stream(
-                            model=self.gemini_model_id,
-                            contents=contents,
-                            config=config,
-                        )
-                        
-                    stream = await loop.run_in_executor(None, get_stream)
-                    
-                    for chunk in stream:
+                    async for chunk in stream:
                         if chunk.text:
                             yield chunk.text
-                            await asyncio.sleep(0)
                     return # Successfully finished stream
                     
                 except Exception as exc:

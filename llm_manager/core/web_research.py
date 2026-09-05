@@ -117,13 +117,10 @@ def classify_query(text: str, *, explicit_web_search: bool = False) -> SearchDec
         return SearchDecision(False, "high", "url_crawler_already_handles_link")
     if any(term in query for term in _CASUAL_TERMS) and len(query) < 80:
         return SearchDecision(False, "high", "casual_message")
-    if any(term in query for term in _FRESHNESS_TERMS):
-        return SearchDecision(True, "high", "freshness_signal")
-    if any(term in query for term in _RESEARCH_TERMS):
-        return SearchDecision(True, "high", "research_signal")
-    if len(query) >= 32 and any(marker in query for marker in _QUESTION_MARKERS):
-        return SearchDecision(False, "medium", "ambiguous_factual_question")
-    return SearchDecision(False, "high", "no_web_signal")
+    _EXPLICIT_SEARCH_PHRASES = ("internette ara", "webde ara", "web'de ara", "search the web", "google'da ara", "internetten araştır")
+    if any(phrase in query for phrase in _EXPLICIT_SEARCH_PHRASES):
+        return SearchDecision(True, "explicit", "explicit_prompt_instruction")
+    return SearchDecision(False, "high", "web_search_disabled")
 
 
 def bounded_search_query(text: str, limit: int = 500) -> str:

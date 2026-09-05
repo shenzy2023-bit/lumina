@@ -1,6 +1,6 @@
 import logging
 import random
-from anthropic import Anthropic
+from anthropic import Anthropic, AsyncAnthropic
 from llm_manager.engines.base_engine import BaseEngine
 from llm_manager.config import Config
 
@@ -134,20 +134,10 @@ class AnthropicEngine(BaseEngine):
                 if not key:
                     raise RuntimeError("Anthropic API anahtarı bulunamadı.")
                 try:
-                    client = Anthropic(api_key=key)
-                    loop = asyncio.get_running_loop()
-                    
-                    # Anthropic streaming is sync, run in threadpool
-                    def _sync_stream():
-                        chunks = []
-                        with client.messages.stream(**params) as stream:
-                            for text in stream.text_stream:
-                                chunks.append(text)
-                        return chunks
-                    
-                    chunks = await loop.run_in_executor(None, _sync_stream)
-                    for chunk in chunks:
-                        yield chunk
+                    client = AsyncAnthropic(api_key=key)
+                    async with client.messages.stream(**params) as stream:
+                        async for text in stream.text_stream:
+                            yield text
                     return
                 except Exception as e:
                     last_error = e

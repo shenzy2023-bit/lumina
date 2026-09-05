@@ -1,5 +1,5 @@
 import logging
-from groq import Groq
+from groq import Groq, AsyncGroq
 from llm_manager.engines.base_engine import BaseEngine
 from llm_manager.config import Config
 
@@ -75,22 +75,16 @@ class GroqEngine(BaseEngine):
                 if not key:
                     raise RuntimeError("Groq API anahtarı bulunamadı.")
                 try:
-                    import asyncio
-                    loop = asyncio.get_running_loop()
-                    client = Groq(api_key=key)
-                    
-                    def _sync_stream():
-                        return client.chat.completions.create(
-                            messages=formatted_messages,
-                            model=self.groq_model_id,
-                            max_tokens=max_new_tokens,
-                            temperature=kwargs.get("temperature", 0.7),
-                            stream=True
-                        )
-                        
-                    stream = await loop.run_in_executor(None, _sync_stream)
-                    for chunk in stream:
-                        if chunk.choices[0].delta.content:
+                    client = AsyncGroq(api_key=key)
+                    stream = await client.chat.completions.create(
+                        messages=formatted_messages,
+                        model=self.groq_model_id,
+                        max_tokens=max_new_tokens,
+                        temperature=kwargs.get("temperature", 0.7),
+                        stream=True
+                    )
+                    async for chunk in stream:
+                        if chunk.choices and chunk.choices[0].delta.content:
                             yield chunk.choices[0].delta.content
                     return
                 except Exception as e:

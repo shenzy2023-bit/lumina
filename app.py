@@ -560,7 +560,10 @@ async def _apply_auto_triggers(dict_messages: list, request: ChatRequest, status
             await status_callback("İnternet üzerinde güvenli kaynaklar aranıyor...")
         try:
             loop = asyncio.get_running_loop()
-            results = await loop.run_in_executor(None, lambda: DDGS().text(query, max_results=3))
+            results = await asyncio.wait_for(
+                loop.run_in_executor(None, lambda: DDGS().text(query, max_results=3)),
+                timeout=2.5
+            )
             if results:
                 search_context = "Aşağıdaki güncel internet arama sonuçlarını kullanarak kullanıcının sorusunu yanıtla. İddiaları mümkün olduğunca kaynak URL'leriyle ilişkilendir ve arama sonuçlarında olmayan bilgileri uydurma:\n\n"
                 urls_to_crawl = []

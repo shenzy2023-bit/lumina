@@ -206,6 +206,42 @@ const useAIChatStreamHandler = () => {
         const decoder = new TextDecoder()
         let buffer = ''
 
+        let accumulatedChunk = ''
+        let flushTimeout: NodeJS.Timeout | null = null
+        let lastFlushTime = 0
+        const FLUSH_INTERVAL_MS = 35
+
+        const flushBuffer = () => {
+          if (flushTimeout) {
+            clearTimeout(flushTimeout)
+            flushTimeout = null
+          }
+          if (!accumulatedChunk) return
+          const chunkToAppend = accumulatedChunk
+          accumulatedChunk = ''
+          lastFlushTime = performance.now()
+          setMessages((prevMessages) => {
+            const newMessages = [...prevMessages]
+            const lastMessage = newMessages[newMessages.length - 1]
+            if (lastMessage && lastMessage.role === 'agent') {
+              lastMessage.content = (lastMessage.content || '') + chunkToAppend
+              lastMessage.modelName = selectedModel || ''
+              lastMessage.statusMessage = undefined
+            }
+            return newMessages
+          })
+        }
+
+        const queueChunk = (chunk: string) => {
+          accumulatedChunk += chunk
+          const now = performance.now()
+          if (now - lastFlushTime >= FLUSH_INTERVAL_MS) {
+            flushBuffer()
+          } else if (!flushTimeout) {
+            flushTimeout = setTimeout(flushBuffer, Math.max(0, FLUSH_INTERVAL_MS - (now - lastFlushTime)))
+          }
+        }
+
         while (true) {
           const { done, value } = await reader.read()
           if (done) break
@@ -223,6 +259,7 @@ const useAIChatStreamHandler = () => {
               const parsed = JSON.parse(jsonStr)
 
               if (parsed.status) {
+                flushBuffer()
                 setMessages((prevMessages) => {
                   const newMessages = [...prevMessages]
                   const lastMessage = newMessages[newMessages.length - 1]
@@ -234,6 +271,7 @@ const useAIChatStreamHandler = () => {
               }
 
               if (parsed.error) {
+                flushBuffer()
                 setMessages((prevMessages) => {
                   const newMessages = [...prevMessages]
                   const lastMessage = newMessages[newMessages.length - 1]
@@ -250,19 +288,11 @@ const useAIChatStreamHandler = () => {
               }
 
               if (parsed.chunk !== undefined && !parsed.done) {
-                setMessages((prevMessages) => {
-                  const newMessages = [...prevMessages]
-                  const lastMessage = newMessages[newMessages.length - 1]
-                  if (lastMessage && lastMessage.role === 'agent') {
-                    lastMessage.content = (lastMessage.content || '') + parsed.chunk
-                    lastMessage.modelName = selectedModel || ''
-                    lastMessage.statusMessage = undefined
-                  }
-                  return newMessages
-                })
+                queueChunk(parsed.chunk)
               }
 
               if (parsed.done) {
+                flushBuffer()
                 if (parsed.session_id && parsed.session_id !== sessionId) {
                   setSessionId(parsed.session_id, { shallow: true })
                 }
@@ -293,6 +323,7 @@ const useAIChatStreamHandler = () => {
             }
           }
         }
+        flushBuffer()
 
       } catch (error) {
         if ((error as Error).name === 'AbortError') return  // User cancelled

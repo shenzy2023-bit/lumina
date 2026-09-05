@@ -3,6 +3,8 @@ import logging
 import os
 import time
 import uuid
+import base64
+import json
 from typing import Any, Dict, List, Optional
 
 from supabase import Client, create_client
@@ -21,7 +23,26 @@ class SessionManager:
             self.client = None
 
     def user_id_from_token(self, access_token: str | None) -> str | None:
-        if not self.client or not access_token:
+        if not access_token:
+            return None
+        # Fast path: decode user_id (sub) directly from JWT payload without remote HTTP latency
+        try:
+            parts = access_token.split(".")
+            if len(parts) == 3:
+                payload_b64 = parts[1]
+                payload_b64 += "=" * ((4 - len(payload_b64) % 4) % 4)
+                payload = json.loads(base64.urlsafe_b64decode(payload_b64.encode()).decode("utf-8"))
+                exp = payload.get("exp")
+                if exp and time.time() > exp:
+                    logger.warning("Oturum tokenının süresi dolmuş.")
+                    return None
+                sub = payload.get("sub")
+                if sub:
+                    return str(sub)
+        except Exception as exc:
+            logger.debug("Yerel JWT decode başarısız, Supabase fallback deneniyor: %s", exc)
+
+        if not self.client:
             return None
         try:
             user = self.client.auth.get_user(access_token).user
