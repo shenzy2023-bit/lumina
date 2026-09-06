@@ -188,7 +188,7 @@ app = FastAPI(
     lifespan=lifespan
 )
 
-CODE_EXECUTION_ENABLED = os.getenv("ENABLE_CODE_EXECUTION", "true").lower() in {"1", "true", "yes"}
+CODE_EXECUTION_ENABLED = _env_bool("ENABLE_CODE_EXECUTION", True)
 
 cors_origins_raw = os.getenv("CORS_ORIGINS", "*").strip()
 if cors_origins_raw == "*" or not cors_origins_raw:
