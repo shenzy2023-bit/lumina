@@ -4,6 +4,7 @@ import { NuqsAdapter } from 'nuqs/adapters/next/app'
 import { Toaster } from '@/components/ui/sonner'
 import { AuthProvider } from '@/hooks/useAuth'
 import './globals.css'
+import 'katex/dist/katex.min.css'
 const geistSans = Geist({
   variable: '--font-geist-sans',
   weight: '400',

@@ -7,6 +7,7 @@ import Link from 'next/link'
 import { cn } from '@/lib/utils'
 import { Check, Copy, Eye, Code2 } from 'lucide-react'
 import { toast } from 'sonner'
+import MermaidViewer from '@/components/chat/ChatArea/Messages/MermaidViewer'
 
 import type {
   UnorderedListProps,
@@ -130,10 +131,17 @@ const InlineCode = ({ className, children, ...props }: { className?: string, chi
   
   const match = /language-(\w+)/.exec(className || '')
   const language = (match ? match[1] : '').toLowerCase()
+  const isMermaid = language === 'mermaid'
   const isPython = language === 'python' || language === 'py'
+  const isJS = ['javascript', 'js', 'typescript', 'ts'].includes(language)
+  const isExecutable = isPython || isJS
   const isWebPreview = ['html', 'htm', 'svg'].includes(language)
   const codeContent = String(children).replace(/\n$/, '')
   const isBlock = String(children).includes('\n')
+
+  if (isMermaid) {
+    return <MermaidViewer chart={codeContent} />
+  }
 
   const handleCopy = async () => {
     try {
@@ -149,13 +157,31 @@ const InlineCode = ({ className, children, ...props }: { className?: string, chi
   const handleRun = async () => {
     setIsRunning(true)
     try {
-      const res = await fetch('/api/code/run', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ code: codeContent, language: 'python' })
-      })
-      const data = await res.json()
-      setOutput(data.output || 'Çıktı üretilmedi.')
+      if (isJS) {
+        const logs: string[] = []
+        const customConsole = {
+          log: (...args: unknown[]) => logs.push(args.map(a => typeof a === 'object' ? JSON.stringify(a, null, 2) : String(a)).join(' ')),
+          error: (...args: unknown[]) => logs.push('[HATA] ' + args.map(a => String(a)).join(' ')),
+          warn: (...args: unknown[]) => logs.push('[UYARI] ' + args.map(a => String(a)).join(' ')),
+          info: (...args: unknown[]) => logs.push(args.map(a => String(a)).join(' ')),
+        }
+        try {
+          const runFn = new Function('console', codeContent)
+          const res = runFn(customConsole)
+          if (res !== undefined) logs.push(`=> ${typeof res === 'object' ? JSON.stringify(res) : String(res)}`)
+          setOutput(logs.join('\n') || 'Kod çalıştı (çıktı üretilmedi).')
+        } catch (err: unknown) {
+          setOutput(`Çalıştırma Hatası: ${err instanceof Error ? err.message : String(err)}`)
+        }
+      } else {
+        const res = await fetch('/api/code/run', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ code: codeContent, language: 'python' })
+        })
+        const data = await res.json()
+        setOutput(data.output || 'Çıktı üretilmedi.')
+      }
     } catch {
       setOutput('Çalıştırma başarısız oldu.')
     } finally {
@@ -182,7 +208,7 @@ const InlineCode = ({ className, children, ...props }: { className?: string, chi
             )}
           </div>
           <div className="flex items-center gap-2">
-            {isPython && (
+            {isExecutable && (
               <button 
                 onClick={handleRun}
                 disabled={isRunning}

@@ -1,8 +1,9 @@
 import { type FC } from 'react'
 import ReactMarkdown from 'react-markdown'
 import rehypeRaw from 'rehype-raw'
-import rehypeSanitize from 'rehype-sanitize'
 import remarkGfm from 'remark-gfm'
+import remarkMath from 'remark-math'
+import rehypeKatex from 'rehype-katex'
 
 import { cn } from '@/lib/utils'
 
@@ -21,8 +22,8 @@ const MarkdownRenderer: FC<MarkdownRendererProps> = ({
       classname
     )}
     components={{ ...(inline ? inlineComponents : components) }}
-    remarkPlugins={[remarkGfm]}
-    rehypePlugins={[rehypeRaw, rehypeSanitize]}
+    remarkPlugins={[remarkGfm, remarkMath]}
+    rehypePlugins={[rehypeRaw, rehypeKatex]}
   >
     {children}
   </ReactMarkdown>

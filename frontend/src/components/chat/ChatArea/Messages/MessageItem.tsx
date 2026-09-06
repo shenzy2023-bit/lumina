@@ -13,6 +13,7 @@ import { branchSessionAPI } from '@/api/os'
 import { toast } from 'sonner'
 import { Pin, GitBranch, BookmarkPlus, Brain, ChevronDown, Archive, Trophy, Globe } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import DocumentExporter from './DocumentExporter'
 
 interface MessageProps {
   message: ChatMessage
@@ -448,6 +449,7 @@ const AgentMessage = ({ message, runIndex }: MessageProps) => {
             >
               <BookmarkPlus size={14} />
             </button>
+            <DocumentExporter content={message.content || ''} modelName={message.modelName} />
           </div>
         </div>
         <div className="text-md rounded-lg font-geist text-secondary prose-p:my-2">

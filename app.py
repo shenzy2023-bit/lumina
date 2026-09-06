@@ -74,6 +74,7 @@ from llm_manager.core.auth_routes import register_auth_routes
 from llm_manager.core.web_research import bounded_search_query, classify_query
 from llm_manager.core.rag_contract import build_rag_status
 from llm_manager.core.agent_manager import AgentManager
+from llm_manager.core.github_explorer import extract_github_targets, fetch_github_context
 
 def _env_bool(name: str, default: bool) -> bool:
     """Parse a boolean env var, tolerating empty/whitespace/garbage values."""
@@ -187,7 +188,7 @@ app = FastAPI(
     lifespan=lifespan
 )
 
-CODE_EXECUTION_ENABLED = os.getenv("ENABLE_CODE_EXECUTION", "false").lower() in {"1", "true", "yes"}
+CODE_EXECUTION_ENABLED = os.getenv("ENABLE_CODE_EXECUTION", "true").lower() in {"1", "true", "yes"}
 
 cors_origins_raw = os.getenv("CORS_ORIGINS", "*").strip()
 if cors_origins_raw == "*" or not cors_origins_raw:
@@ -535,6 +536,20 @@ async def _apply_auto_triggers(dict_messages: list, request: ChatRequest, status
             )
         except Exception as e:
             logger.error(f"PDF okuma hatası: {e}")
+
+    # 4.5. GitHub repository & file explorer
+    if isinstance(last_user_msg.get("content"), str) and "github.com/" in last_user_msg["content"].lower():
+        try:
+            gh_targets = extract_github_targets(last_user_msg["content"])
+            if gh_targets:
+                if status_callback:
+                    await status_callback(f"GitHub deposu inceleniyor: {gh_targets[0]['owner']}/{gh_targets[0]['repo']}...")
+                for target in gh_targets[:2]:
+                    gh_ctx = await fetch_github_context(target)
+                    if gh_ctx:
+                        last_user_msg["content"] += f"\n\n{gh_ctx}"
+        except Exception as e:
+            logger.error(f"GitHub explorer hatası: {e}")
 
     # 5. Image mode
     if request.image_mode:
@@ -1474,12 +1489,11 @@ async def enhance_prompt(request: Request, payload: PromptEnhanceRequest):
 def run_code(request: Request, payload: CodeRunRequest):
     if not CODE_EXECUTION_ENABLED:
         raise HTTPException(status_code=403, detail="Kod çalıştırma özelliği devre dışı.")
-    _require_admin(request)
     if payload.language.lower() != "python":
         raise HTTPException(status_code=400, detail="Sadece Python destekleniyor.")
     if len(payload.code) > 20000:
         raise HTTPException(status_code=413, detail="Kod 20.000 karakteri aşamaz.")
-    forbidden = ["os.system", "subprocess", "shutil", "eval(", "exec(", "__import__", "socket", "ctypes"]
+    forbidden = ["os.system", "subprocess", "shutil", "eval(", "exec(", "__import__", "socket", "ctypes", "open(", "rmdir", "unlink"]
     if any(item in payload.code for item in forbidden):
         raise HTTPException(status_code=400, detail="Yasaklı komut kullanımı tespit edildi.")
     temp_path = None

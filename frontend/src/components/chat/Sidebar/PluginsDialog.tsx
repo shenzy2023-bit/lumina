@@ -22,7 +22,11 @@ import {
   BarChart3, 
   ShieldCheck,
   Database,
-  BookOpen
+  BookOpen,
+  GitBranch,
+  Network,
+  Sigma,
+  FileDown
 } from 'lucide-react'
 import { COUNCIL_ROLES } from '@/lib/councilRoles'
 
@@ -258,6 +262,38 @@ export default function PluginsDialog() {
                 <span className="text-[10px] uppercase font-bold bg-primary text-primaryAccent px-2 py-0.5 rounded-full">Oto</span>
               </div>
               <span className="text-xs text-muted-foreground">Tüm sohbetlerde bağlamı kalıcı olarak hatırlar ve otomatik tetiklenir.</span>
+            </div>
+
+            <div className="flex flex-col gap-2 rounded-xl border border-primary/15 bg-accent/50 p-3">
+              <div className="flex items-center justify-between">
+                <span className="flex items-center gap-2 text-sm font-medium text-primary"><GitBranch size={16} /> GitHub Repo Gezgini</span>
+                <span className="text-[10px] uppercase font-bold bg-primary text-primaryAccent px-2 py-0.5 rounded-full">Oto</span>
+              </div>
+              <span className="text-xs text-muted-foreground">Mesajda GitHub linki olduğunda repo README ve kod içeriğini otomatik çeker.</span>
+            </div>
+
+            <div className="flex flex-col gap-2 rounded-xl border border-primary/15 bg-accent/50 p-3">
+              <div className="flex items-center justify-between">
+                <span className="flex items-center gap-2 text-sm font-medium text-primary"><Network size={16} /> Canlı Şema Çizici (Mermaid)</span>
+                <span className="text-[10px] uppercase font-bold bg-primary text-primaryAccent px-2 py-0.5 rounded-full">Oto</span>
+              </div>
+              <span className="text-xs text-muted-foreground">Mimari veya akış diyagramlarını anında yakınlaştırılabilir SVG olarak çizer.</span>
+            </div>
+
+            <div className="flex flex-col gap-2 rounded-xl border border-primary/15 bg-accent/50 p-3">
+              <div className="flex items-center justify-between">
+                <span className="flex items-center gap-2 text-sm font-medium text-primary"><Sigma size={16} /> KaTeX Matematik Motoru</span>
+                <span className="text-[10px] uppercase font-bold bg-primary text-primaryAccent px-2 py-0.5 rounded-full">Oto</span>
+              </div>
+              <span className="text-xs text-muted-foreground">Matematiksel ve fiziksel formülleri akademik LaTeX kalitesinde görselleştirir.</span>
+            </div>
+
+            <div className="flex flex-col gap-2 rounded-xl border border-primary/15 bg-accent/50 p-3">
+              <div className="flex items-center justify-between">
+                <span className="flex items-center gap-2 text-sm font-medium text-primary"><FileDown size={16} /> Doküman & PDF Dışa Aktarıcı</span>
+                <span className="text-[10px] uppercase font-bold bg-primary text-primaryAccent px-2 py-0.5 rounded-full">Oto</span>
+              </div>
+              <span className="text-xs text-muted-foreground">Her yanıtın altından tek tıkla PDF, Markdown veya düz metin çıktısı verir.</span>
             </div>
 
           </div>
