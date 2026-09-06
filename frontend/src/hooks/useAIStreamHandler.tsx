@@ -86,7 +86,13 @@ const useAIChatStreamHandler = () => {
 
         const personasList = useStore.getState().personas || []
         const currentPersonaObj = personasList.find(p => p.id === persona)
-        const sysPrompt = currentPersonaObj?.system_prompt || undefined
+        const activeProject = useStore.getState().activeProject
+
+        let finalSysPrompt = currentPersonaObj?.system_prompt || undefined
+        if (activeProject?.instructions?.trim()) {
+          const projectContext = `[Aktif Çalışma Alanı: ${activeProject.name}]\n${activeProject.instructions.trim()}`
+          finalSysPrompt = finalSysPrompt ? `${finalSysPrompt}\n\n${projectContext}` : projectContext
+        }
 
         const attachedImagesPayload = attachedImagesStore.length > 0 ? attachedImagesStore.map(img => img.dataUrl) : undefined
 
@@ -106,7 +112,7 @@ const useAIChatStreamHandler = () => {
           grammar_checker: isGrammarChecker,
           reasoning: isReasoning,
           temperature: temperature,
-          system_prompt: sysPrompt,
+          system_prompt: finalSysPrompt,
           session_id: sessionId,
           user_id: user?.id || "default_user",
           agent_mode: isAgentMode,

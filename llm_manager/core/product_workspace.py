@@ -113,10 +113,10 @@ class ProjectManager:
     def __init__(self, session_manager: Any):
         self.session_manager = session_manager
 
-    def _client(self, access_token: str | None):
+    def _client(self, access_token: str | None, required: bool = True):
         factory = getattr(self.session_manager, "_client_for", None)
         client = factory(access_token) if callable(factory) else None
-        if client is None:
+        if client is None and required:
             raise HTTPException(
                 status_code=503,
                 detail="Proje çalışma alanı yalnızca giriş yapılmış hibrit Lumina oturumunda kullanılabilir.",
@@ -129,15 +129,20 @@ class ProjectManager:
         return data if isinstance(data, list) else []
 
     def list_projects(self, user_id: str, access_token: str | None) -> list[dict[str, Any]]:
-        client = self._client(access_token)
-        projects = self._data(
-            client.table("lumina_projects")
-            .select("*")
-            .eq("user_id", user_id)
-            .order("updated_at", desc=True)
-            .execute()
-        )
-        return projects
+        client = self._client(access_token, required=False)
+        if client is None:
+            return []
+        try:
+            projects = self._data(
+                client.table("lumina_projects")
+                .select("*")
+                .eq("user_id", user_id)
+                .order("updated_at", desc=True)
+                .execute()
+            )
+            return projects
+        except Exception:
+            return []
 
     def get_project(self, project_id: str, user_id: str, access_token: str | None) -> dict[str, Any]:
         client = self._client(access_token)
@@ -223,16 +228,21 @@ class ProjectManager:
         return rows[0] if rows else {"project_id": project_id, "session_id": session_id}
 
     def list_artifacts(self, project_id: str, user_id: str, access_token: str | None) -> list[dict[str, Any]]:
-        client = self._client(access_token)
-        self.get_project(project_id, user_id, access_token)
-        return self._data(
-            client.table("lumina_project_artifacts")
-            .select("*")
-            .eq("project_id", project_id)
-            .eq("user_id", user_id)
-            .order("updated_at", desc=True)
-            .execute()
-        )
+        client = self._client(access_token, required=False)
+        if client is None:
+            return []
+        try:
+            self.get_project(project_id, user_id, access_token)
+            return self._data(
+                client.table("lumina_project_artifacts")
+                .select("*")
+                .eq("project_id", project_id)
+                .eq("user_id", user_id)
+                .order("updated_at", desc=True)
+                .execute()
+            )
+        except Exception:
+            return []
 
     def create_artifact(self, project_id: str, payload: ArtifactCreateRequest, user_id: str, access_token: str | None) -> dict[str, Any]:
         client = self._client(access_token)
@@ -245,15 +255,20 @@ class ProjectManager:
         return rows[0]
 
     def get_settings(self, user_id: str, access_token: str | None) -> dict[str, Any]:
-        client = self._client(access_token)
-        rows = self._data(
-            client.table("lumina_workspace_settings")
-            .select("*")
-            .eq("user_id", user_id)
-            .limit(1)
-            .execute()
-        )
-        return rows[0] if rows else {"user_id": user_id, **_DEFAULT_SETTINGS}
+        client = self._client(access_token, required=False)
+        if client is None:
+            return {"user_id": user_id, **_DEFAULT_SETTINGS}
+        try:
+            rows = self._data(
+                client.table("lumina_workspace_settings")
+                .select("*")
+                .eq("user_id", user_id)
+                .limit(1)
+                .execute()
+            )
+            return rows[0] if rows else {"user_id": user_id, **_DEFAULT_SETTINGS}
+        except Exception:
+            return {"user_id": user_id, **_DEFAULT_SETTINGS}
 
     def update_settings(self, payload: WorkspaceSettingsRequest, user_id: str, access_token: str | None) -> dict[str, Any]:
         client = self._client(access_token)

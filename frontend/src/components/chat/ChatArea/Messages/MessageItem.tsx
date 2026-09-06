@@ -14,7 +14,7 @@ import Tooltip from '@/components/ui/tooltip'
 import { branchSessionAPI } from '@/api/os'
 import { useQueryState } from 'nuqs'
 import { toast } from 'sonner'
-import { Pin, GitBranch } from 'lucide-react'
+import { Pin, GitBranch, BookmarkPlus } from 'lucide-react'
 
 interface MessageProps {
   message: ChatMessage
@@ -227,6 +227,66 @@ const AgentMessage = ({ message, runIndex }: MessageProps) => {
               title="Pin to scratchpad"
             >
               <Pin size={14} />
+            </button>
+            <button
+              onClick={async () => {
+                const store = useStore.getState();
+                const activeProj = store.activeProject;
+                if (!activeProj) {
+                  toast.info('Lütfen önce bir çalışma alanı seçin veya oluşturun.');
+                  store.setIsWorkspaceHubOpen(true);
+                  return;
+                }
+
+                const rawContent = message.content || message.response_audio?.transcript || '';
+                if (!rawContent.trim()) {
+                  toast.error('Kaydedilecek içerik bulunamadı.');
+                  return;
+                }
+
+                const snippet = rawContent.slice(0, 35).replace(/\n/g, ' ');
+                const title = `Çıktı: ${snippet}${rawContent.length > 35 ? '...' : ''}`;
+
+                const newArtifact = {
+                  id: `art_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                  title,
+                  content: rawContent,
+                  kind: 'note',
+                  project_id: activeProj.id,
+                  updated_at: new Date().toISOString(),
+                };
+
+                // 0ms instant optimistic save to local store
+                store.addWorkspaceArtifact(activeProj.id, newArtifact);
+                toast.success(`'${activeProj.name}' çalışma alanına kaydedildi!`);
+
+                // Background sync if session exists
+                try {
+                  const { supabase } = await import('@/lib/supabase');
+                  const { data: { session } } = await supabase.auth.getSession();
+                  const token = session?.access_token || store.authToken;
+                  if (token) {
+                    await fetch(new URL(`/api/projects/${activeProj.id}/artifacts`, window.location.origin).toString(), {
+                      method: 'POST',
+                      headers: {
+                        'Content-Type': 'application/json',
+                        Authorization: `Bearer ${token}`
+                      },
+                      body: JSON.stringify({
+                        title: newArtifact.title,
+                        content: newArtifact.content,
+                        kind: 'note'
+                      })
+                    });
+                  }
+                } catch {
+                  // Saved locally, no interruption
+                }
+              }}
+              className="p-1 hover:bg-accent rounded text-muted-foreground hover:text-primary transition-colors"
+              title="Çalışma alanına kaydet"
+            >
+              <BookmarkPlus size={14} />
             </button>
           </div>
         </div>

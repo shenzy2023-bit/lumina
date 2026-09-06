@@ -19,6 +19,27 @@ export interface CouncilMemberConfig {
   model: string;
 }
 
+export type WorkspaceProject = {
+  id: string
+  name: string
+  icon: string
+  color: string
+  description: string
+  instructions: string
+  memory_mode: 'project' | 'global' | 'off'
+  updated_at?: string
+}
+
+export type WorkspaceArtifact = {
+  id: string
+  title: string
+  content: string
+  kind: string
+  project_id?: string
+  source_urls?: string[]
+  updated_at?: string
+}
+
 interface Store {
   hydrated: boolean
   setHydrated: () => void
@@ -117,6 +138,15 @@ interface Store {
   setInitialPrompt: (val: string) => void
   activeWorkspace: string
   setActiveWorkspace: (val: string) => void
+  workspaceProjects: WorkspaceProject[]
+  setWorkspaceProjects: (projects: WorkspaceProject[] | ((prev: WorkspaceProject[]) => WorkspaceProject[])) => void
+  activeProject: WorkspaceProject | null
+  setActiveProject: (project: WorkspaceProject | null) => void
+  isWorkspaceHubOpen: boolean
+  setIsWorkspaceHubOpen: (open: boolean) => void
+  workspaceArtifacts: Record<string, WorkspaceArtifact[]>
+  setWorkspaceArtifacts: (projectId: string, artifacts: WorkspaceArtifact[]) => void
+  addWorkspaceArtifact: (projectId: string, artifact: WorkspaceArtifact) => void
 }
 
 export const useStore = create<Store>()(
@@ -126,6 +156,37 @@ export const useStore = create<Store>()(
       setHydrated: () => set({ hydrated: true }),
       activeWorkspace: 'default',
       setActiveWorkspace: (val) => set(() => ({ activeWorkspace: val })),
+      workspaceProjects: [],
+      setWorkspaceProjects: (projects) =>
+        set((state) => ({
+          workspaceProjects:
+            typeof projects === 'function'
+              ? projects(state.workspaceProjects)
+              : projects
+        })),
+      activeProject: null,
+      setActiveProject: (project) =>
+        set(() => ({
+          activeProject: project,
+          activeWorkspace: project ? project.id : 'default'
+        })),
+      isWorkspaceHubOpen: false,
+      setIsWorkspaceHubOpen: (open) => set(() => ({ isWorkspaceHubOpen: open })),
+      workspaceArtifacts: {},
+      setWorkspaceArtifacts: (projectId, artifacts) =>
+        set((state) => ({
+          workspaceArtifacts: {
+            ...state.workspaceArtifacts,
+            [projectId]: artifacts
+          }
+        })),
+      addWorkspaceArtifact: (projectId, artifact) =>
+        set((state) => ({
+          workspaceArtifacts: {
+            ...state.workspaceArtifacts,
+            [projectId]: [artifact, ...(state.workspaceArtifacts[projectId] || [])]
+          }
+        })),
       initialPrompt: '',
       setInitialPrompt: (val) => set(() => ({ initialPrompt: val })),
       streamingErrorMessage: '',
@@ -239,7 +300,11 @@ export const useStore = create<Store>()(
       name: 'endpoint-storage',
       storage: createJSONStorage(() => localStorage),
       partialize: (state) => ({
-        selectedEndpoint: state.selectedEndpoint
+        selectedEndpoint: state.selectedEndpoint,
+        activeWorkspace: state.activeWorkspace,
+        activeProject: state.activeProject,
+        workspaceProjects: state.workspaceProjects,
+        workspaceArtifacts: state.workspaceArtifacts
       }),
       onRehydrateStorage: () => (state) => {
         state?.setHydrated?.()
