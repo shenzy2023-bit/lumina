@@ -1418,6 +1418,46 @@ def delete_persona(request: Request, persona_id: str):
         raise HTTPException(status_code=404, detail="Persona bulunamadı")
     return {"status": "success"}
 
+class PromptEnhanceRequest(BaseModel):
+    prompt: str
+
+@app.post("/api/prompt/enhance")
+@limiter.limit("30/minute")
+async def enhance_prompt(request: Request, payload: PromptEnhanceRequest):
+    raw_prompt = payload.prompt.strip()
+    if not raw_prompt:
+        raise HTTPException(status_code=400, detail="Prompt boş olamaz.")
+
+    system_prompt = (
+        "Sen uzman bir AI Prompt Mühendisisin. Görevin, kullanıcının ham istemini alıp "
+        "kıdemli bir uzmana yöneltilecek, rol, amaç, bağlam, adım adım yönergeler ve beklenen çıktı formatını "
+        "içeren en üst düzey profesyonel bir prompt'a dönüştürmektir. "
+        "SADECE ve YALNIZCA iyileştirilmiş prompt metnini yaz, başka hiçbir açıklama veya selamlama ekleme."
+    )
+    user_content = f"Kullanıcı İstemi: {raw_prompt}\n\nİyileştirilmiş Profesyonel Prompt:"
+
+    try:
+        response = router.generate(
+            messages=[
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_content}
+            ],
+            max_new_tokens=400,
+            temperature=0.6
+        )
+        if response and response.strip():
+            return {"enhanced_prompt": response.strip()}
+    except Exception as exc:
+        logger.warning(f"Prompt enhance router error: {exc}")
+
+    fallback = (
+        f"Lütfen şu konuyu derinlemesine, adım adım ve en iyi pratikleri gözeterek açıkla:\n\n"
+        f"\"{raw_prompt}\"\n\n"
+        f"Rol: Konunun uzmanı kıdemli danışman.\n"
+        f"Beklenen Çıktı: Somut örnekler, dikkat edilmesi gerekenler ve uygulanabilir tavsiyeler."
+    )
+    return {"enhanced_prompt": fallback}
+
 # ─── Code Sandbox Endpoints ───────────────────────────────────────────────────
 
 @app.post("/api/code/run")

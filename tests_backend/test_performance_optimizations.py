@@ -58,3 +58,21 @@ def test_engines_stream_generate_signatures():
 
     gemini_engine = GeminiEngine("gemini/gemini-2.5-flash", "cloud")
     assert inspect.isasyncgenfunction(gemini_engine.stream_generate) or inspect.iscoroutinefunction(gemini_engine.stream_generate)
+
+
+def test_prompt_enhance_endpoint():
+    from starlette.testclient import TestClient
+    from app import app
+    client = TestClient(app)
+    
+    # Test empty prompt rejected
+    res_empty = client.post("/api/prompt/enhance", json={"prompt": ""})
+    assert res_empty.status_code == 400
+
+    # Test valid prompt
+    res = client.post("/api/prompt/enhance", json={"prompt": "bana bir login formu yaz"})
+    assert res.status_code == 200
+    data = res.json()
+    assert "enhanced_prompt" in data
+    assert len(data["enhanced_prompt"]) > len("bana bir login formu yaz")
+

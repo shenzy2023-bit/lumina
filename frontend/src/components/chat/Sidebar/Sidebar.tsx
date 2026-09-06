@@ -4,7 +4,7 @@ import { EntitySelector } from '@/components/chat/Sidebar/EntitySelector'
 import useChatActions from '@/hooks/useChatActions'
 import { useStore } from '@/store'
 import { motion } from 'framer-motion'
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import Icon from '@/components/ui/icon'
 import Sessions from './Sessions'
 import SettingsDialog from './SettingsDialog'
@@ -15,12 +15,18 @@ import { useQueryState } from 'nuqs'
 import { Skeleton } from '@/components/ui/skeleton'
 import GenerationSettings from './GenerationSettings'
 import Scratchpad from './Scratchpad'
-import { Pin, Server } from 'lucide-react'
+import { Pin, ShieldCheck } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { WorkspaceSelector } from './WorkspaceSelector'
+import SecretAdminModal from './SecretAdminModal'
+import { toast } from 'sonner'
 
-const SidebarHeader = () => (
-  <div className="flex items-center gap-2">
+const SidebarHeader = ({ onLogoClick }: { onLogoClick?: () => void }) => (
+  <div
+    className="flex items-center gap-2 cursor-pointer select-none"
+    onClick={onLogoClick}
+    title="Lumina UI"
+  >
     <Icon type="agno" size="xs" />
     <span className="text-xs font-medium uppercase text-white">Lumina UI</span>
   </div>
@@ -58,6 +64,10 @@ const Sidebar = () => {
   } = useStore()
   const [isMounted, setIsMounted] = useState(false)
   const [isScratchpadOpen, setIsScratchpadOpen] = useState(false)
+  const [isSecretAdminModalOpen, setIsSecretAdminModalOpen] = useState(false)
+  const [isAdminUnlocked, setIsAdminUnlocked] = useState(false)
+  const logoClickRef = useRef(0)
+  const logoTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const [, setSessionId] = useQueryState('session')
 
   const router = useRouter()
@@ -65,7 +75,42 @@ const Sidebar = () => {
   useEffect(() => {
     setIsMounted(true)
     if (hydrated) initialize()
+    if (typeof window !== 'undefined' && localStorage.getItem('lumina_admin_unlocked') === 'true') {
+      setIsAdminUnlocked(true)
+    }
   }, [initialize, hydrated])
+
+  // Secret keyboard combination: Ctrl + Shift + A (or Cmd + Shift + A)
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'a') {
+        e.preventDefault()
+        const savedKey = localStorage.getItem('lumina_admin_key')
+        if (savedKey) {
+          setIsAdminUnlocked((prev) => !prev)
+          toast.info('Yönetici paneli görünürlüğü değiştirildi.')
+        } else {
+          setIsSecretAdminModalOpen(true)
+        }
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [])
+
+  // Secret multi-tap on logo (5 clicks in 2.5 seconds)
+  const handleLogoClick = () => {
+    logoClickRef.current += 1
+    if (logoClickRef.current >= 5) {
+      logoClickRef.current = 0
+      setIsSecretAdminModalOpen(true)
+      return
+    }
+    if (logoTimeoutRef.current) clearTimeout(logoTimeoutRef.current)
+    logoTimeoutRef.current = setTimeout(() => {
+      logoClickRef.current = 0
+    }, 2500)
+  }
 
   const handleNewChat = () => {
     clearChat()
@@ -113,7 +158,7 @@ const Sidebar = () => {
             pointerEvents: isCollapsed ? 'none' : 'auto'
           }}
         >
-          <SidebarHeader />
+          <SidebarHeader onLogoClick={handleLogoClick} />
           <NewChatButton
             disabled={messages.length === 0}
             onClick={handleNewChat}
@@ -177,14 +222,16 @@ const Sidebar = () => {
                 <GenerationSettings />
                 <PluginsDialog />
                 <SettingsDialog />
-                <Button
-                  onClick={() => router.push('/admin')}
-                  variant="ghost"
-                  className="text-muted-foreground w-full justify-start text-xs font-medium uppercase transition-colors hover:bg-accent hover:text-primary"
-                >
-                  <Server size={14} className="mr-2" />
-                  Admin Panel
-                </Button>
+                {isAdminUnlocked && (
+                  <Button
+                    onClick={() => router.push('/admin')}
+                    variant="ghost"
+                    className="text-primary w-full justify-start text-xs font-medium uppercase transition-colors hover:bg-accent border border-primary/20"
+                  >
+                    <ShieldCheck size={14} className="mr-2 text-primary" />
+                    Admin Panel
+                  </Button>
+                )}
               </div>
             </>
           )}
@@ -193,6 +240,11 @@ const Sidebar = () => {
       <Scratchpad
         isOpen={isScratchpadOpen}
         onClose={() => setIsScratchpadOpen(false)}
+      />
+      <SecretAdminModal
+        isOpen={isSecretAdminModalOpen}
+        onClose={() => setIsSecretAdminModalOpen(false)}
+        onSuccess={() => setIsAdminUnlocked(true)}
       />
     </>
   )

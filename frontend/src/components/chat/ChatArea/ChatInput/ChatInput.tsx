@@ -10,6 +10,7 @@ import useAIChatStreamHandler from '@/hooks/useAIStreamHandler'
 import Icon from '@/components/ui/icon'
 import type { IconType } from '@/components/ui/icon/types'
 import VoiceControls from './VoiceControls'
+import { Sparkles, Undo2, Loader2 } from 'lucide-react'
 
 const SLASH_COMMANDS = [
   {
@@ -73,6 +74,40 @@ const ChatInput = () => {
   const { handleStreamResponse, cancelStream } = useAIChatStreamHandler()
   const [inputMessage, setInputMessage] = useState('')
   const [slashSelectedIndex, setSlashSelectedIndex] = useState(0)
+  const [isEnhancing, setIsEnhancing] = useState(false)
+  const [undoPrompt, setUndoPrompt] = useState<string | null>(null)
+
+  const handleEnhancePrompt = async () => {
+    const trimmed = inputMessage.trim()
+    if (!trimmed || isEnhancing || useStore.getState().isStreaming) return
+    setIsEnhancing(true)
+    try {
+      const res = await fetch('/api/prompt/enhance', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ prompt: trimmed })
+      })
+      if (!res.ok) throw new Error('İyileştirme başarısız oldu')
+      const data = await res.json()
+      if (data.enhanced_prompt) {
+        setUndoPrompt(trimmed)
+        setInputMessage(data.enhanced_prompt)
+        toast.success('İstem yapay zeka ile zenginleştirildi! ✨', {
+          action: {
+            label: 'Geri Al',
+            onClick: () => {
+              setInputMessage(trimmed)
+              setUndoPrompt(null)
+            }
+          }
+        })
+      }
+    } catch {
+      toast.error('İstem iyileştirilemedi.')
+    } finally {
+      setIsEnhancing(false)
+    }
+  }
 
   const isSlashMenuOpen = inputMessage.startsWith('/') && !inputMessage.includes(' ') && !useStore.getState().isStreaming
   const filteredCommands = isSlashMenuOpen
@@ -613,6 +648,12 @@ const ChatInput = () => {
                   }
                 }
 
+                if ((e.ctrlKey || e.metaKey) && e.code === 'Space') {
+                  e.preventDefault()
+                  handleEnhancePrompt()
+                  return
+                }
+
                 if (
                   e.key === 'Enter' &&
                   !e.nativeEvent.isComposing &&
@@ -629,7 +670,41 @@ const ChatInput = () => {
               ref={chatInputRef}
             />
 
-            <div className="mb-1 flex shrink-0 gap-1">
+            <div className="mb-1 flex items-center shrink-0 gap-1">
+              {undoPrompt && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    setInputMessage(undoPrompt)
+                    setUndoPrompt(null)
+                    toast.info('Önceki isteme geri dönüldü.')
+                  }}
+                  className="h-9 px-2 text-xs text-muted-foreground hover:text-foreground"
+                  title="Orijinal isteme geri dön"
+                >
+                  <Undo2 size={13} className="mr-1" /> Geri Al
+                </Button>
+              )}
+
+              {/* Prompt Enhancer Button */}
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                disabled={!inputMessage.trim() || isEnhancing || isStreaming}
+                onClick={handleEnhancePrompt}
+                className="h-9 w-9 rounded-xl text-primary hover:bg-primary/10 transition"
+                title="İstemi Profesyonelleştir / Zenginleştir (Ctrl+Boşluk)"
+              >
+                {isEnhancing ? (
+                  <Loader2 size={16} className="animate-spin text-primary" />
+                ) : (
+                  <Sparkles size={16} className="text-primary" />
+                )}
+              </Button>
+
               {/* Voice Controls (STT mic + TTS speaker) */}
               <VoiceControls
                 onTranscript={(text) =>

@@ -2,6 +2,7 @@
 import Sidebar from '@/components/chat/Sidebar/Sidebar'
 import { ChatArea } from '@/components/chat/ChatArea'
 import WorkspaceHub from '@/components/workspace/WorkspaceHub'
+import CommandPalette from '@/components/chat/CommandPalette/CommandPalette'
 import { Suspense, useEffect } from 'react'
 import { useAuth } from '@/hooks/useAuth'
 import { useRouter } from 'next/navigation'
@@ -43,6 +44,7 @@ export default function Home() {
         <Sidebar />
         <ChatArea />
         <WorkspaceHub />
+        <CommandPalette />
       </div>
     </Suspense>
   )
