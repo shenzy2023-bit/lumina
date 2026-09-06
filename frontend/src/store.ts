@@ -224,7 +224,7 @@ export const useStore = create<Store>()(
       setAgents: (agents) => set({ agents }),
       teams: [],
       setTeams: (teams) => set({ teams }),
-      selectedModel: null,
+      selectedModel: 'gemini/gemini-3.8-flash',
       setSelectedModel: (model) => set(() => ({ selectedModel: model })),
       isCompareMode: false,
       setIsCompareMode: (val) => set(() => ({ isCompareMode: val })),

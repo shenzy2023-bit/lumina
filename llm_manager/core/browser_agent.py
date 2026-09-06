@@ -1,7 +1,10 @@
 import os
 import asyncio
 import logging
-from browser_use import Agent
+try:
+    from browser_use import Agent
+except ImportError:
+    Agent = None
 from llm_manager.config import Config
 
 logger = logging.getLogger(__name__)

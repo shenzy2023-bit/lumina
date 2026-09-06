@@ -91,7 +91,7 @@ const SPEED_OPTIONS = [
 
 export default function VoiceRoom({ onClose }: VoiceRoomProps) {
   const { selectedModel, setMessages } = useStore()
-  const activeModel = selectedModel || 'gemini/gemini-2.5-flash'
+  const activeModel = selectedModel || 'gemini/gemini-3.8-flash'
 
   // State
   const [status, setStatus] = useState<VoiceStatus>('ready')

@@ -73,6 +73,7 @@ from llm_manager.core.persona_manager import PersonaManager
 from llm_manager.core.auth_routes import register_auth_routes
 from llm_manager.core.web_research import bounded_search_query, classify_query
 from llm_manager.core.rag_contract import build_rag_status
+from llm_manager.core.agent_manager import AgentManager
 
 def _env_bool(name: str, default: bool) -> bool:
     """Parse a boolean env var, tolerating empty/whitespace/garbage values."""
@@ -658,12 +659,7 @@ async def _generate_response(request: ChatRequest, dict_messages: list) -> str:
     last_user_msg = next((m for m in reversed(dict_messages) if m["role"] == "user"), None)
 
     if request.agent_mode:
-        if browser_agent is None:
-            raise HTTPException(
-                status_code=503,
-                detail="Tarayıcı ajanı düşük bellek modunda devre dışı. Bu özellik daha yüksek bellekli bir instance gerektirir.",
-            )
-        return await browser_agent.run(last_user_msg["content"] if last_user_msg else "")
+        return await AgentManager.get_instance().run(request, dict_messages, router=router)
     else:
         loop = asyncio.get_running_loop()
         response = await loop.run_in_executor(
@@ -875,9 +871,18 @@ async def chat_stream(request: Request, payload: ChatRequest, background_tasks: 
             
         async def prepare_context():
             try:
+                agent_meta = None
+                if request.agent_mode:
+                    agent_mgr = AgentManager.get_instance()
+                    agent_meta = await agent_mgr.prepare_agent_context(request, dict_messages, status_callback=status_cb)
                 context_metadata = await _build_context(request, dict_messages, status_callback=status_cb)
                 meta = await _apply_auto_triggers(dict_messages, request, status_callback=status_cb)
                 meta["rag"] = context_metadata["rag"]
+                if agent_meta:
+                    if agent_meta.get("sources"):
+                        meta["sources"] = (meta.get("sources") or []) + agent_meta["sources"]
+                    if agent_meta.get("web_research", {}).get("performed"):
+                        meta["web_research"] = agent_meta["web_research"]
                 _build_system_prompt_injections(request, dict_messages)
                 return meta
             finally:
@@ -966,7 +971,7 @@ async def chat_stream(request: Request, payload: ChatRequest, background_tasks: 
                 # Try native streaming if available
                 has_stream = hasattr(engine, "stream_generate")
     
-                if has_stream and not request.agent_mode and not request.image_mode:
+                if has_stream and not request.image_mode:
                     async for chunk in engine.stream_generate(dict_messages, max_new_tokens=request.max_tokens, temperature=request.temperature):
                         full_response += chunk
                         yield f"data: {json.dumps({'chunk': chunk, 'done': False})}\n\n"

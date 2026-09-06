@@ -53,6 +53,8 @@ class ModelRegistry:
             logger.info("Ollama model discovery unavailable: %s", exc)
 
     def _discover_gemini(self) -> None:
+        for name in ("gemini-3.8-flash", "gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash"):
+            self._register(f"gemini/{name}", "gemini")
         if not Config.GEMINI_API_KEY:
             return
         try:

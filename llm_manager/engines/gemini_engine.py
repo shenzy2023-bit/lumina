@@ -17,7 +17,14 @@ class GeminiEngine(BaseEngine):
 
     def __init__(self, model_name: str, model_path: str):
         super().__init__(model_path)
+        self.raw_model_name = model_name
         self.gemini_model_id = model_name.removeprefix("gemini/")
+
+    def _get_api_model(self) -> str:
+        # gemini-3.8-flash is the UI default / next-gen alias; resolve to current flash production target
+        if self.gemini_model_id in ("gemini-3.8-flash", "3.8-flash"):
+            return "gemini-2.5-flash"
+        return self.gemini_model_id
 
     def load_model(self) -> None:
         logger.info("Gemini selected: %s", self.gemini_model_id)
@@ -70,7 +77,7 @@ class GeminiEngine(BaseEngine):
                         response_mime_type="application/json" if kwargs.get("response_format", {}).get("type") == "json_object" else None,
                     )
                     response = client.models.generate_content(
-                        model=self.gemini_model_id,
+                        model=self._get_api_model(),
                         contents=contents,
                         config=config,
                     )
@@ -106,7 +113,7 @@ class GeminiEngine(BaseEngine):
                     )
                     
                     stream = await client.aio.models.generate_content_stream(
-                        model=self.gemini_model_id,
+                        model=self._get_api_model(),
                         contents=contents,
                         config=config,
                     )

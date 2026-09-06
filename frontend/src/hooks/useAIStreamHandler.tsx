@@ -96,7 +96,10 @@ const useAIChatStreamHandler = () => {
 
         const attachedImagesPayload = attachedImagesStore.length > 0 ? attachedImagesStore.map(img => img.dataUrl) : undefined
 
-        const fallbackModel = useStore.getState().agents[0]?.id || 'gemini/gemini-2.5-flash'
+        const fallbackModel = useStore.getState().agents.find(a => a.id.includes('3.8-flash'))?.id
+          || useStore.getState().agents.find(a => a.id.includes('2.5-flash'))?.id
+          || useStore.getState().agents[0]?.id
+          || 'gemini/gemini-3.8-flash'
         const effectiveModel = selectedModel || fallbackModel
 
         const requestData = {
