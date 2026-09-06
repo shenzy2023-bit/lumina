@@ -1156,7 +1156,7 @@ def get_voice_token(request: Request):
 # ─── STT Endpoint ────────────────────────────────────────────────────────────
 
 @app.post("/api/stt")
-@limiter.limit("10/minute")
+@limiter.limit("60/minute")
 async def speech_to_text(request: Request, audio: UploadFile = File(...)):
     """Convert uploaded audio to text using Groq Whisper API (zero local RAM)."""
     try:
@@ -1204,16 +1204,18 @@ async def speech_to_text(request: Request, audio: UploadFile = File(...)):
 # ─── TTS Endpoint ─────────────────────────────────────────────────────────────
 
 @app.post("/api/tts")
-@limiter.limit("15/minute")
+@limiter.limit("60/minute")
 async def text_to_speech(request: Request):
-    """Convert text to speech using edge-tts (Microsoft Neural TTS, free)."""
+    """Convert text to speech using edge-tts (Microsoft Neural TTS, free) with voice & rate support."""
     try:
         import edge_tts  # type: ignore
         import tempfile
 
         body = await request.json()
-        text = body.get("text", "")
+        text = body.get("text", "").strip()
         voice = body.get("voice", "tr-TR-AhmetNeural")
+        rate = body.get("rate", "+0%")
+        pitch = body.get("pitch", "+0Hz")
 
         if not text:
             raise HTTPException(status_code=400, detail="Metin boş olamaz.")
@@ -1221,7 +1223,7 @@ async def text_to_speech(request: Request):
         with tempfile.NamedTemporaryFile(suffix=".mp3", delete=False) as tmp:
             tmp_path = tmp.name
 
-        communicate = edge_tts.Communicate(text, voice)
+        communicate = edge_tts.Communicate(text, voice, rate=rate, pitch=pitch)
         await communicate.save(tmp_path)
 
         with open(tmp_path, "rb") as f:
@@ -1230,6 +1232,8 @@ async def text_to_speech(request: Request):
 
         return Response(content=audio_bytes, media_type="audio/mpeg")
 
+    except HTTPException:
+        raise
     except ImportError:
         raise HTTPException(status_code=503, detail="edge-tts paketi yüklü değil.")
     except Exception as e:

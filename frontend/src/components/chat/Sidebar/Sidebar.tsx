@@ -7,7 +7,6 @@ import { motion } from 'framer-motion'
 import { useState, useEffect, useRef } from 'react'
 import Icon from '@/components/ui/icon'
 import Sessions from './Sessions'
-import SettingsDialog from './SettingsDialog'
 import PluginsDialog from './PluginsDialog'
 import SystemMonitor from './SystemMonitor'
 import RAGDialog from './RAGDialog'
@@ -221,7 +220,6 @@ const Sidebar = () => {
                 <RAGDialog />
                 <GenerationSettings />
                 <PluginsDialog />
-                <SettingsDialog />
                 {isAdminUnlocked && (
                   <Button
                     onClick={() => router.push('/admin')}

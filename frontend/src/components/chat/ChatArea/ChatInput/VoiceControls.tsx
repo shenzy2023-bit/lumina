@@ -1,6 +1,7 @@
 'use client'
+
 import { useState, useRef, useCallback, useEffect } from 'react'
-import { Mic, MicOff, Volume2, VolumeX, Loader2, PhoneOff } from 'lucide-react'
+import { Mic, MicOff, Volume2, VolumeX, Loader2 } from 'lucide-react'
 import { toast } from 'sonner'
 
 interface VoiceControlsProps {
@@ -10,39 +11,133 @@ interface VoiceControlsProps {
   onAutoSubmit?: () => void
 }
 
-type RecognitionEvent = { results: ArrayLike<ArrayLike<{ transcript: string }>> }
-type RecognitionInstance = {
-  lang: string
+interface SpeechRecognitionItem {
+  transcript: string
+}
+
+interface SpeechRecognitionList {
+  [index: number]: {
+    [index: number]: SpeechRecognitionItem
+    isFinal: boolean
+  }
+  length: number
+}
+
+interface SpeechRecognitionEventLike extends Event {
+  resultIndex: number
+  results: SpeechRecognitionList
+}
+
+interface SpeechRecognitionErrorLike extends Event {
+  error: string
+}
+
+interface SpeechRecognitionLike extends EventTarget {
   continuous: boolean
   interimResults: boolean
-  onresult: ((event: RecognitionEvent) => void) | null
-  onerror: (() => void) | null
+  lang: string
   start: () => void
+  stop: () => void
+  abort: () => void
+  onstart: ((this: SpeechRecognitionLike, ev: Event) => void) | null
+  onresult: ((this: SpeechRecognitionLike, ev: SpeechRecognitionEventLike) => void) | null
+  onerror: ((this: SpeechRecognitionLike, ev: SpeechRecognitionErrorLike) => void) | null
+  onend: ((this: SpeechRecognitionLike, ev: Event) => void) | null
 }
-type RecognitionConstructor = new () => RecognitionInstance
 
-export default function VoiceControls({ onTranscript, textToSpeak, isStreaming, onAutoSubmit }: VoiceControlsProps) {
+type SpeechRecognitionCtor = new () => SpeechRecognitionLike
+
+export default function VoiceControls({ onTranscript, textToSpeak, onAutoSubmit }: VoiceControlsProps) {
   const [isRecording, setIsRecording] = useState(false)
   const [isTTSLoading, setIsTTSLoading] = useState(false)
   const [isTTSPlaying, setIsTTSPlaying] = useState(false)
   const [isTTSEnabled, setIsTTSEnabled] = useState(false)
-  const [isContinuousVoice, setIsContinuousVoice] = useState(false)
-  
+
+  const recognitionRef = useRef<SpeechRecognitionLike | null>(null)
   const mediaRecorderRef = useRef<MediaRecorder | null>(null)
   const chunksRef = useRef<Blob[]>([])
   const audioRef = useRef<HTMLAudioElement | null>(null)
 
+  const stopSpeaking = useCallback(() => {
+    if (audioRef.current) {
+      audioRef.current.pause()
+      audioRef.current = null
+    }
+    if (window.speechSynthesis) {
+      window.speechSynthesis.cancel()
+    }
+    setIsTTSPlaying(false)
+  }, [])
+
+  const browserTTS = useCallback((text: string) => {
+    if (!window.speechSynthesis) return
+    const utterance = new SpeechSynthesisUtterance(text)
+    utterance.lang = 'tr-TR'
+    utterance.rate = 1.0
+    utterance.onstart = () => setIsTTSPlaying(true)
+    utterance.onend = () => setIsTTSPlaying(false)
+    utterance.onerror = () => setIsTTSPlaying(false)
+    window.speechSynthesis.speak(utterance)
+  }, [])
+
+  const speakText = useCallback(async (text: string) => {
+    if (!text || isTTSLoading || isTTSPlaying) return
+
+    const snippet = text
+      .replace(/```[\s\S]*?```/g, '')
+      .replace(/[*_#`~>]/g, '')
+      .slice(0, 500)
+      .trim()
+
+    if (!snippet) return
+
+    setIsTTSLoading(true)
+    try {
+      const res = await fetch('/api/tts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: snippet, voice: 'tr-TR-AhmetNeural', rate: '+0%' }),
+      })
+
+      if (!res.ok) {
+        browserTTS(snippet)
+        return
+      }
+
+      const blob = await res.blob()
+      const url = URL.createObjectURL(blob)
+      const audio = new Audio(url)
+      audioRef.current = audio
+
+      audio.onplay = () => setIsTTSPlaying(true)
+      audio.onended = () => {
+        setIsTTSPlaying(false)
+        URL.revokeObjectURL(url)
+      }
+      audio.onerror = () => {
+        setIsTTSPlaying(false)
+        browserTTS(snippet)
+      }
+
+      await audio.play()
+    } catch {
+      browserTTS(snippet)
+    } finally {
+      setIsTTSLoading(false)
+    }
+  }, [browserTTS, isTTSLoading, isTTSPlaying])
+
   // Auto-speak when TTS is enabled and new assistant text arrives
   useEffect(() => {
     if (isTTSEnabled && textToSpeak && textToSpeak.length > 0 && !isTTSPlaying) {
-      speakText(textToSpeak)
+      void speakText(textToSpeak)
     }
-  }, [textToSpeak, isTTSEnabled])
+  }, [textToSpeak, isTTSEnabled, isTTSPlaying, speakText])
 
-  const startRecording = useCallback(async () => {
+  const fallbackMediaRecorderSTT = useCallback(async () => {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
-      const mediaRecorder = new MediaRecorder(stream, { mimeType: 'audio/webm' })
+      const mediaRecorder = new MediaRecorder(stream)
       mediaRecorderRef.current = mediaRecorder
       chunksRef.current = []
 
@@ -52,176 +147,138 @@ export default function VoiceControls({ onTranscript, textToSpeak, isStreaming, 
 
       mediaRecorder.onstop = async () => {
         const blob = new Blob(chunksRef.current, { type: 'audio/webm' })
-        stream.getTracks().forEach(t => t.stop())
-        await transcribeAudio(blob)
+        stream.getTracks().forEach((t) => t.stop())
+        const toastId = toast.loading('Ses çevriliyor...')
+        try {
+          const formData = new FormData()
+          formData.append('audio', blob, 'recording.webm')
+          const res = await fetch('/api/stt', { method: 'POST', body: formData })
+          const data = await res.json()
+          toast.dismiss(toastId)
+          if (data.text?.trim()) {
+            onTranscript(data.text.trim())
+            toast.success('Ses metne aktarıldı.')
+            if (onAutoSubmit) setTimeout(onAutoSubmit, 400)
+          } else {
+            toast.warning('Ses anlaşılamadı.')
+          }
+        } catch {
+          toast.dismiss(toastId)
+          toast.error('Ses dönüştürme başarısız.')
+        }
       }
 
       mediaRecorder.start()
       setIsRecording(true)
-    } catch (err) {
-      toast.error('Mikrofon erişimi reddedildi.')
+    } catch {
+      toast.error('Mikrofon izni alınamadı.')
     }
+  }, [onAutoSubmit, onTranscript])
+
+  const startSpeechRecognition = useCallback(() => {
+    const SpeechRec =
+      (window as unknown as { SpeechRecognition?: SpeechRecognitionCtor }).SpeechRecognition ||
+      (window as unknown as { webkitSpeechRecognition?: SpeechRecognitionCtor }).webkitSpeechRecognition
+
+    if (!SpeechRec) {
+      void fallbackMediaRecorderSTT()
+      return
+    }
+
+    try {
+      if (recognitionRef.current) {
+        recognitionRef.current.abort()
+      }
+
+      const recognition = new SpeechRec()
+      recognition.continuous = false
+      recognition.interimResults = true
+      recognition.lang = 'tr-TR'
+
+      let finalTranscript = ''
+
+      recognition.onstart = () => {
+        setIsRecording(true)
+      }
+
+      recognition.onresult = (event: SpeechRecognitionEventLike) => {
+        let interim = ''
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+          if (event.results[i].isFinal) {
+            finalTranscript += event.results[i][0].transcript
+          } else {
+            interim += event.results[i][0].transcript
+          }
+        }
+        const text = (finalTranscript || interim).trim()
+        if (text) {
+          onTranscript(text)
+        }
+      }
+
+      recognition.onerror = (e: SpeechRecognitionErrorLike) => {
+        if (e.error !== 'no-speech') {
+          console.warn('Speech recognition error:', e.error)
+        }
+        setIsRecording(false)
+      }
+
+      recognition.onend = () => {
+        setIsRecording(false)
+        if (finalTranscript.trim() && onAutoSubmit) {
+          setTimeout(onAutoSubmit, 400)
+        }
+      }
+
+      recognitionRef.current = recognition
+      recognition.start()
+    } catch {
+      void fallbackMediaRecorderSTT()
+    }
+  }, [fallbackMediaRecorderSTT, onAutoSubmit, onTranscript])
+
+  const stopSpeechRecognition = useCallback(() => {
+    if (recognitionRef.current) {
+      recognitionRef.current.stop()
+    }
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state === 'recording') {
+      mediaRecorderRef.current.stop()
+    }
+    setIsRecording(false)
   }, [])
 
-  const stopRecording = useCallback(() => {
-    if (mediaRecorderRef.current && isRecording) {
-      mediaRecorderRef.current.stop()
-      setIsRecording(false)
+  const toggleRecording = () => {
+    if (isRecording) {
+      stopSpeechRecognition()
+    } else {
+      startSpeechRecognition()
     }
-  }, [isRecording])
-
-  const transcribeAudio = async (blob: Blob) => {
-    const toastId = toast.loading('Ses tanınıyor...')
-    try {
-      const formData = new FormData()
-      formData.append('audio', blob, 'recording.webm')
-
-      const res = await fetch('/api/stt', { method: 'POST', body: formData })
-      if (!res.ok) {
-        const err = await res.json()
-        throw new Error(err.detail || 'STT hatası')
-      }
-      const data = await res.json()
-      const text = data.text?.trim()
-      
-      toast.dismiss(toastId)
-      if (text) {
-        onTranscript(text)
-        toast.success('Ses metne dönüştürüldü!')
-        if (isContinuousVoice && onAutoSubmit) {
-          setTimeout(() => onAutoSubmit(), 500)
-        }
-      } else {
-        toast.warning('Ses anlaşılamadı, tekrar deneyin.')
-      }
-    } catch (err) {
-      toast.dismiss(toastId)
-      // Fallback: browser-native Speech Recognition
-      if ('SpeechRecognition' in window || 'webkitSpeechRecognition' in window) {
-        browserSTT()
-      } else {
-        toast.error(`STT hatası: ${err instanceof Error ? err.message : String(err)}`)
-      }
-    }
-  }
-
-  const browserSTT = () => {
-    const browserWindow = window as typeof window & { SpeechRecognition?: RecognitionConstructor; webkitSpeechRecognition?: RecognitionConstructor }
-    const SpeechRecognition = browserWindow.SpeechRecognition || browserWindow.webkitSpeechRecognition
-    if (!SpeechRecognition) return
-    
-    const recognition = new SpeechRecognition()
-    recognition.lang = 'tr-TR'
-    recognition.continuous = false
-    recognition.interimResults = false
-
-    recognition.onresult = (event: RecognitionEvent) => {
-      const transcript = event.results[0][0].transcript
-      onTranscript(transcript)
-      toast.success('Tarayıcı STT ile metin alındı.')
-      if (isContinuousVoice && onAutoSubmit) {
-        setTimeout(() => onAutoSubmit(), 500)
-      }
-    }
-    recognition.onerror = () => toast.error('Ses tanıma başarısız.')
-    recognition.start()
-  }
-
-  const speakText = async (text: string) => {
-    if (!text || isTTSLoading || isTTSPlaying) return
-
-    // Limit TTS to first 500 chars to avoid long waits
-    const snippet = text
-      .replace(/```[\s\S]*?```/g, 'kod bloğu')
-      .replace(/[*_#`~]/g, '')
-      .slice(0, 500)
-
-    setIsTTSLoading(true)
-    try {
-      const res = await fetch('/api/tts', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text: snippet, voice: 'tr-TR-AhmetNeural' })
-      })
-
-      if (!res.ok) {
-        // Fallback to browser TTS
-        browserTTS(snippet)
-        return
-      }
-
-      const blob = await res.blob()
-      const url = URL.createObjectURL(blob)
-      const audio = new Audio(url)
-      audioRef.current = audio
-      
-      audio.onplay = () => setIsTTSPlaying(true)
-      audio.onended = () => {
-        setIsTTSPlaying(false)
-        URL.revokeObjectURL(url)
-        if (isContinuousVoice) {
-          setTimeout(() => startRecording(), 500)
-        }
-      }
-      audio.onerror = () => {
-        setIsTTSPlaying(false)
-        browserTTS(snippet)
-      }
-      
-      await audio.play()
-    } catch {
-      browserTTS(snippet)
-    } finally {
-      setIsTTSLoading(false)
-    }
-  }
-
-  const browserTTS = (text: string) => {
-    if (!window.speechSynthesis) return
-    const utterance = new SpeechSynthesisUtterance(text)
-    utterance.lang = 'tr-TR'
-    utterance.rate = 1.0
-    utterance.onstart = () => setIsTTSPlaying(true)
-    utterance.onend = () => {
-      setIsTTSPlaying(false)
-      if (isContinuousVoice) {
-        setTimeout(() => startRecording(), 500)
-      }
-    }
-    speechSynthesis.speak(utterance)
-  }
-
-  const stopSpeaking = () => {
-    if (audioRef.current) {
-      audioRef.current.pause()
-      audioRef.current = null
-    }
-    window.speechSynthesis?.cancel()
-    setIsTTSPlaying(false)
   }
 
   return (
     <div className="flex items-center gap-1">
       {/* Microphone button */}
       <button
-        onMouseDown={startRecording}
-        onMouseUp={stopRecording}
-        onTouchStart={startRecording}
-        onTouchEnd={stopRecording}
+        type="button"
+        onClick={toggleRecording}
         className={`rounded-xl p-2.5 transition-all duration-200 ${
           isRecording
             ? 'bg-red-500 text-white shadow-lg shadow-red-500/30 scale-105 animate-pulse'
             : 'text-muted-foreground hover:bg-accent/50 hover:text-primary'
         }`}
-        title={isRecording ? 'Kayıt durdurmak için bırakın' : 'Basılı tutarak konuşun'}
+        title={isRecording ? 'Kaydı bitirmek için dokunun' : 'Sesle yazmak için dokunun'}
       >
         {isRecording ? <MicOff size={16} /> : <Mic size={16} />}
       </button>
 
-      {/* TTS toggle button */}
+      {/* TTS speaker toggle */}
       <button
+        type="button"
         onClick={() => {
-          if (isTTSPlaying) { stopSpeaking(); return }
+          if (isTTSPlaying) {
+            stopSpeaking()
+            return
+          }
           setIsTTSEnabled(!isTTSEnabled)
         }}
         className={`rounded-xl p-2.5 transition-all duration-200 ${
@@ -240,8 +297,6 @@ export default function VoiceControls({ onTranscript, textToSpeak, isStreaming, 
           <Volume2 size={16} />
         )}
       </button>
-
-
     </div>
   )
 }

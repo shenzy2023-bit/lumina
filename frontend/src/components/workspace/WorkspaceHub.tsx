@@ -426,19 +426,6 @@ export default function WorkspaceHub() {
 
   return (
     <>
-      {/* Floating Trigger Button */}
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className="fixed bottom-5 right-5 z-40 inline-flex items-center gap-2 rounded-2xl border border-primary/25 bg-background/95 px-4 py-3 text-sm font-medium text-foreground shadow-2xl shadow-black/25 backdrop-blur transition hover:border-primary/50 hover:bg-card"
-        aria-label="Lumina çalışma alanını aç"
-      >
-        <Sparkles className="h-4 w-4 text-primary" />
-        <span className="hidden sm:inline">
-          {activeProject ? activeProject.name : 'Çalışma Alanı'}
-        </span>
-      </button>
-
       {/* Workspace Hub Drawer */}
       {open && (
         <div

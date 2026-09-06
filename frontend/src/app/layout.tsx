@@ -4,7 +4,6 @@ import { NuqsAdapter } from 'nuqs/adapters/next/app'
 import { Toaster } from '@/components/ui/sonner'
 import { AuthProvider } from '@/hooks/useAuth'
 import './globals.css'
-import '@livekit/components-styles'
 const geistSans = Geist({
   variable: '--font-geist-sans',
   weight: '400',
