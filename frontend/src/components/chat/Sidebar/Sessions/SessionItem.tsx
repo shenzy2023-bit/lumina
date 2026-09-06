@@ -2,11 +2,12 @@ import {
   ContextMenu,
   ContextMenuContent,
   ContextMenuItem,
+  ContextMenuSeparator,
   ContextMenuTrigger
 } from '@/components/ui/context-menu'
-import { renameSessionAPI } from '@/api/os'
+import { renameSessionAPI, getSessionAPI } from '@/api/os'
 import { useQueryState } from 'nuqs'
-import { SessionEntry } from '@/types/os'
+import { SessionEntry, ChatMessage } from '@/types/os'
 import { Button } from '../../../ui/button'
 import useSessionLoader from '@/hooks/useSessionLoader'
 import { deleteSessionAPI } from '@/api/os'
@@ -17,6 +18,20 @@ import { useState } from 'react'
 import DeleteSessionModal from './DeleteSessionModal'
 import useChatActions from '@/hooks/useChatActions'
 import { truncateText, cn } from '@/lib/utils'
+
+interface ExportRun {
+  run_input?: string
+  content?: string | object
+  created_at?: number
+}
+
+interface ExportSessionResponse {
+  runs?: ExportRun[]
+  memory?: {
+    runs?: ExportRun[]
+    chats?: ExportRun[]
+  }
+}
 
 type SessionItemProps = SessionEntry & {
   isSelected: boolean
@@ -35,6 +50,7 @@ const SessionItem = ({
   const [dbId] = useQueryState('db_id')
   const [, setSessionId] = useQueryState('session')
   const authToken = useStore((state) => state.authToken)
+  const messages = useStore((state) => state.messages)
   const { getSession } = useSessionLoader()
   const { sessionsData, setSessionsData, mode } = useStore()
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false)
@@ -116,6 +132,83 @@ const SessionItem = ({
       setIsDeleting(false)
     }
   }
+
+  const handleExport = async (format: 'md' | 'json') => {
+    try {
+      let chatMessages = messages
+      if (currentSessionId !== session_id || chatMessages.length === 0) {
+        const response = (await getSessionAPI(
+          session_id,
+          dbId ?? undefined,
+          authToken ?? undefined
+        )) as unknown as ExportRun[] | ExportSessionResponse
+        const now = Math.floor(Date.now() / 1000)
+        if (Array.isArray(response)) {
+          chatMessages = response.flatMap((run: ExportRun) => {
+            const msgs: ChatMessage[] = []
+            if (run?.run_input) {
+              msgs.push({ role: 'user', content: run.run_input, created_at: run.created_at ?? now })
+            }
+            if (run?.content) {
+              msgs.push({
+                role: 'agent',
+                content: typeof run.content === 'string' ? run.content : JSON.stringify(run.content),
+                created_at: run.created_at ?? now
+              })
+            }
+            return msgs
+          })
+        } else if (response && (response.runs || response.memory?.runs || response.memory?.chats)) {
+          const runs = response.runs || response.memory?.runs || response.memory?.chats || []
+          chatMessages = runs.flatMap((run: ExportRun) => {
+            const msgs: ChatMessage[] = []
+            if (run?.run_input) msgs.push({ role: 'user', content: run.run_input, created_at: run.created_at ?? now })
+            if (run?.content) {
+              msgs.push({
+                role: 'agent',
+                content: typeof run.content === 'string' ? run.content : JSON.stringify(run.content),
+                created_at: run.created_at ?? now
+              })
+            }
+            return msgs
+          })
+        }
+      }
+
+      if (!chatMessages || chatMessages.length === 0) {
+        toast.info('Dışa aktarılacak mesaj bulunamadı')
+        return
+      }
+
+      const safeTitle = (title || 'sohbet').replace(/[^a-zA-Z0-9_\-\u00C0-\u017F]/g, '_')
+      let blob: Blob
+      let filename: string
+
+      if (format === 'json') {
+        const jsonContent = JSON.stringify({ title, session_id, messages: chatMessages }, null, 2)
+        blob = new Blob([jsonContent], { type: 'application/json;charset=utf-8;' })
+        filename = `${safeTitle}.json`
+      } else {
+        const mdContent = `# ${title || 'Lumina Sohbet'}\n\n` +
+          chatMessages.map((m) => `### ${m.role === 'user' ? 'Kullanıcı' : 'Lumina'}\n\n${m.content}\n`).join('\n---\n\n')
+        blob = new Blob([mdContent], { type: 'text/markdown;charset=utf-8;' })
+        filename = `${safeTitle}.md`
+      }
+
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = filename
+      document.body.appendChild(link)
+      link.click()
+      document.body.removeChild(link)
+      URL.revokeObjectURL(url)
+      toast.success(`${format.toUpperCase()} olarak indirildi`)
+    } catch {
+      toast.error('Dışa aktarma başarısız oldu')
+    }
+  }
+
   return (
     <>
       <ContextMenu>
@@ -165,15 +258,23 @@ const SessionItem = ({
             </Button>
           </div>
         </ContextMenuTrigger>
-        <ContextMenuContent className="w-48">
+        <ContextMenuContent className="w-52">
           <ContextMenuItem onClick={() => setIsEditing(true)}>
-            <Icon type="edit" size="sm" className="mr-2" /> Rename
+            <Icon type="edit" size="sm" className="mr-2" /> Yeniden Adlandır
           </ContextMenuItem>
+          <ContextMenuSeparator />
+          <ContextMenuItem onClick={() => handleExport('md')}>
+            <Icon type="document" size="sm" className="mr-2" /> Dışa Aktar (Markdown)
+          </ContextMenuItem>
+          <ContextMenuItem onClick={() => handleExport('json')}>
+            <Icon type="download" size="sm" className="mr-2" /> Dışa Aktar (JSON)
+          </ContextMenuItem>
+          <ContextMenuSeparator />
           <ContextMenuItem
             className="text-red-600 focus:text-red-600"
             onClick={() => setIsDeleteModalOpen(true)}
           >
-            <Icon type="trash" size="sm" className="mr-2" /> Delete
+            <Icon type="trash" size="sm" className="mr-2" /> Sil
           </ContextMenuItem>
         </ContextMenuContent>
       </ContextMenu>

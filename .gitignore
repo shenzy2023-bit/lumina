@@ -36,6 +36,8 @@ logs/
 sessions.json
 sessions.db
 *.db
+*.db-shm
+*.db-wal
 *.sqlite3
 
 # --- Vector DB / Memory ---

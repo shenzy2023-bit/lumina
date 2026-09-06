@@ -55,9 +55,19 @@ const Sessions = () => {
   const [selectedSessionId, setSelectedSessionId] = useState<string | null>(
     null
   )
+  const [searchQuery, setSearchQuery] = useState('')
 
   const { getSessions, getSession } = useSessionLoader()
   const scrollTimeoutRef = useRef<ReturnType<typeof setTimeout>>(null)
+
+  const filteredSessions = useMemo(() => {
+    if (!sessionsData) return []
+    if (!searchQuery.trim()) return sessionsData
+    const q = searchQuery.toLowerCase().trim()
+    return sessionsData.filter((entry) =>
+      entry?.session_name?.toLowerCase().includes(q)
+    )
+  }, [sessionsData, searchQuery])
 
   const handleScroll = () => {
     setIsScrolling(true)
@@ -125,7 +135,7 @@ const Sessions = () => {
   if (isSessionsLoading || isEndpointLoading) {
     return (
     <div className="flex w-full flex-col flex-1 overflow-hidden min-h-0">
-      <div className="mb-2 text-xs font-medium uppercase shrink-0">Sessions</div>
+      <div className="mb-2 text-xs font-medium uppercase shrink-0">Sohbetler</div>
       <div className="mt-4 flex-1 w-full overflow-y-auto">
           <SkeletonList skeletonCount={5} />
         </div>
@@ -135,7 +145,33 @@ const Sessions = () => {
 
   return (
     <div className="flex w-full flex-col flex-1 overflow-hidden min-h-0">
-      <div className="mb-2 w-full text-xs font-medium uppercase shrink-0">Sessions</div>
+      <div className="mb-2 flex items-center justify-between w-full text-xs font-medium uppercase shrink-0 text-muted-foreground">
+        <span>Sohbetler</span>
+        {sessionsData && sessionsData.length > 0 && (
+          <span className="text-[10px] font-normal lowercase">({sessionsData.length})</span>
+        )}
+      </div>
+
+      {sessionsData && sessionsData.length > 2 && (
+        <div className="relative mb-2 shrink-0">
+          <input
+            type="text"
+            placeholder="Sohbetlerde ara..."
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            className="w-full bg-background-secondary border border-border/50 rounded-md px-2.5 py-1.5 text-xs focus:outline-none focus:ring-1 focus:ring-primary placeholder:text-muted-foreground"
+          />
+          {searchQuery && (
+            <button
+              onClick={() => setSearchQuery('')}
+              className="absolute right-2 top-1/2 -translate-y-1/2 text-xs text-muted-foreground hover:text-foreground"
+            >
+              ×
+            </button>
+          )}
+        </div>
+      )}
+
       <div
         className={`flex-1 overflow-y-auto font-geist transition-all duration-300 [&::-webkit-scrollbar]:w-1 [&::-webkit-scrollbar]:transition-opacity [&::-webkit-scrollbar]:duration-300 ${
           isScrolling
@@ -150,9 +186,13 @@ const Sessions = () => {
         (!isSessionsLoading &&
           (!sessionsData || sessionsData?.length === 0)) ? (
           <SessionBlankState />
+        ) : filteredSessions.length === 0 ? (
+          <div className="py-6 text-center text-xs text-muted-foreground">
+            Eşleşen sohbet bulunamadı.
+          </div>
         ) : (
           <div className="flex flex-col gap-y-1 pr-1">
-            {sessionsData?.map((entry, idx) => (
+            {filteredSessions.map((entry, idx) => (
               <SessionItem
                 key={`${entry?.session_id}-${idx}`}
                 currentSessionId={selectedSessionId}

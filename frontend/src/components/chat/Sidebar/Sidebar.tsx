@@ -14,7 +14,6 @@ import RAGDialog from './RAGDialog'
 import { useQueryState } from 'nuqs'
 import { Skeleton } from '@/components/ui/skeleton'
 import GenerationSettings from './GenerationSettings'
-import PersonaDialog from './PersonaDialog'
 import Scratchpad from './Scratchpad'
 import { Pin, Server } from 'lucide-react'
 import { useRouter } from 'next/navigation'
@@ -176,7 +175,6 @@ const Sidebar = () => {
                 <SystemMonitor />
                 <RAGDialog />
                 <GenerationSettings />
-                <PersonaDialog />
                 <PluginsDialog />
                 <SettingsDialog />
                 <Button

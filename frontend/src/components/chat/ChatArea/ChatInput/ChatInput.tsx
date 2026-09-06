@@ -11,6 +11,45 @@ import Icon from '@/components/ui/icon'
 import type { IconType } from '@/components/ui/icon/types'
 import VoiceControls from './VoiceControls'
 
+const SLASH_COMMANDS = [
+  {
+    cmd: '/ozetle',
+    label: 'Özet Çıkar',
+    desc: 'Metni en kritik noktalarıyla kısa ve net özetler',
+    promptPrefix: 'Lütfen yukarıdaki veya verilen konuyu en can alıcı 3 madde halinde özetle:\n'
+  },
+  {
+    cmd: '/kod-analiz',
+    label: 'Kodu İncele & İyileştir',
+    desc: 'Temiz kod, mimari ve güvenlik analizi yapıp refactor önerir',
+    promptPrefix: 'Aşağıdaki kodu mimari, performans ve temiz kod prensiplerine göre incele ve iyileştirilmiş halini sun:\n'
+  },
+  {
+    cmd: '/test-yaz',
+    label: 'Birim Testleri Yaz',
+    desc: 'Kod için uç durumları (edge cases) kapsayan testler yazar',
+    promptPrefix: 'Aşağıdaki kod için uç durumları (edge cases) da kapsayan birim testleri (unit tests) yaz:\n'
+  },
+  {
+    cmd: '/hata-bul',
+    label: 'Hata & Açık Tespiti',
+    desc: 'Mantık hatalarını, bellek ve güvenlik açıklarını listeler',
+    promptPrefix: 'Aşağıdaki kod veya sistemdeki olası mantık hatalarını, bellek sızıntılarını ve güvenlik açıklarını açıkla:\n'
+  },
+  {
+    cmd: '/cevir',
+    label: 'Doğal Türkçe Çeviri',
+    desc: 'Teknik dili koruyarak profesyonelce çevirir',
+    promptPrefix: 'Aşağıdaki metni akıcı, doğal ve profesyonel bir Türkçeye çevir:\n'
+  },
+  {
+    cmd: '/plan',
+    label: 'Eylem Planı Hazırla',
+    desc: 'Hedefi uygulanabilir adımlara ve takvime böler',
+    promptPrefix: 'Bu hedef için somut süreler, öncelikler ve sonraki adımları içeren uygulanabilir bir eylem planı çıkar:\n'
+  }
+]
+
 const ChatInput = () => {
   const {
     chatInputRef,
@@ -33,6 +72,19 @@ const ChatInput = () => {
 
   const { handleStreamResponse, cancelStream } = useAIChatStreamHandler()
   const [inputMessage, setInputMessage] = useState('')
+  const [slashSelectedIndex, setSlashSelectedIndex] = useState(0)
+
+  const isSlashMenuOpen = inputMessage.startsWith('/') && !inputMessage.includes(' ') && !useStore.getState().isStreaming
+  const filteredCommands = isSlashMenuOpen
+    ? SLASH_COMMANDS.filter((c) =>
+        c.cmd.toLowerCase().includes(inputMessage.toLowerCase())
+      )
+    : []
+
+  const applySlashCommand = (cmd: (typeof SLASH_COMMANDS)[0]) => {
+    setInputMessage(cmd.promptPrefix)
+    setTimeout(() => chatInputRef.current?.focus(), 20)
+  }
   const initialPrompt = useStore((state) => state.initialPrompt)
   const setInitialPrompt = useStore((state) => state.setInitialPrompt)
 
@@ -479,6 +531,36 @@ const ChatInput = () => {
             ))}
           </div>
 
+          {isSlashMenuOpen && filteredCommands.length > 0 && (
+            <div className="absolute bottom-full mb-2 left-4 right-4 sm:left-14 sm:right-14 z-30 overflow-hidden rounded-2xl border border-primary/25 bg-background/95 p-2 shadow-2xl backdrop-blur-md">
+              <div className="flex items-center justify-between px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground border-b border-border/50">
+                <span>Hızlı Slash Komutları</span>
+                <span className="text-[10px] text-primary font-normal">seçmek için ↵ veya tıkla</span>
+              </div>
+              <div className="mt-1 flex flex-col gap-1 max-h-56 overflow-y-auto">
+                {filteredCommands.map((command, idx) => (
+                  <button
+                    key={command.cmd}
+                    type="button"
+                    onClick={() => applySlashCommand(command)}
+                    className={`flex items-start justify-between rounded-xl px-3 py-2 text-left transition ${
+                      idx === slashSelectedIndex
+                        ? 'bg-primary/15 text-primary border border-primary/30'
+                        : 'hover:bg-muted text-foreground'
+                    }`}
+                  >
+                    <div>
+                      <span className="font-bold text-xs text-primary">{command.cmd}</span>
+                      <span className="ml-2 text-xs font-medium text-foreground">{command.label}</span>
+                      <p className="text-[11px] text-muted-foreground mt-0.5">{command.desc}</p>
+                    </div>
+                    <span className="text-[10px] text-muted-foreground bg-accent px-1.5 py-0.5 rounded">Enter ↵</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
           <div className="flex w-full items-end gap-2">
             <div className="mb-1 flex flex-col gap-1">
               <Button
@@ -500,10 +582,37 @@ const ChatInput = () => {
             </div>
 
             <TextArea
-              placeholder="Ask anything…"
+              placeholder="Ask anything or type / for commands…"
               value={inputMessage}
-              onChange={(e) => setInputMessage(e.target.value)}
+              onChange={(e) => {
+                setInputMessage(e.target.value)
+                setSlashSelectedIndex(0)
+              }}
               onKeyDown={(e) => {
+                if (isSlashMenuOpen && filteredCommands.length > 0) {
+                  if (e.key === 'ArrowDown') {
+                    e.preventDefault()
+                    setSlashSelectedIndex((prev) => (prev + 1) % filteredCommands.length)
+                    return
+                  }
+                  if (e.key === 'ArrowUp') {
+                    e.preventDefault()
+                    setSlashSelectedIndex((prev) => (prev - 1 + filteredCommands.length) % filteredCommands.length)
+                    return
+                  }
+                  if (e.key === 'Enter' || e.key === 'Tab') {
+                    e.preventDefault()
+                    const selected = filteredCommands[slashSelectedIndex] || filteredCommands[0]
+                    applySlashCommand(selected)
+                    return
+                  }
+                  if (e.key === 'Escape') {
+                    e.preventDefault()
+                    setInputMessage((prev) => prev + ' ')
+                    return
+                  }
+                }
+
                 if (
                   e.key === 'Enter' &&
                   !e.nativeEvent.isComposing &&

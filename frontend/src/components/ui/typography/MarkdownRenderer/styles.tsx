@@ -1,10 +1,12 @@
 'use client'
 
-import { FC, useState } from 'react'
+import { useState } from 'react'
 
 import Image from 'next/image'
 import Link from 'next/link'
 import { cn } from '@/lib/utils'
+import { Check, Copy, Eye, Code2 } from 'lucide-react'
+import { toast } from 'sonner'
 
 import type {
   UnorderedListProps,
@@ -26,8 +28,7 @@ import type {
   TableHeaderProps,
   TableBodyProps,
   TableRowProps,
-  TableCellProps,
-  PreparedTextProps
+  TableCellProps
 } from './types'
 
 import { HEADING_SIZES } from '../Heading/constants'
@@ -124,11 +125,26 @@ const HorizontalRule = ({ className, ...props }: HorizontalRuleProps) => (
 const InlineCode = ({ className, children, ...props }: { className?: string, children?: React.ReactNode, [key: string]: unknown }) => {
   const [output, setOutput] = useState<string | null>(null)
   const [isRunning, setIsRunning] = useState(false)
+  const [copied, setCopied] = useState(false)
+  const [showPreview, setShowPreview] = useState(false)
   
   const match = /language-(\w+)/.exec(className || '')
-  const language = match ? match[1] : ''
-  const isPython = language.toLowerCase() === 'python' || language.toLowerCase() === 'py'
+  const language = (match ? match[1] : '').toLowerCase()
+  const isPython = language === 'python' || language === 'py'
+  const isWebPreview = ['html', 'htm', 'svg'].includes(language)
+  const codeContent = String(children).replace(/\n$/, '')
   const isBlock = String(children).includes('\n')
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(codeContent)
+      setCopied(true)
+      toast.success('Kod kopyalandı')
+      setTimeout(() => setCopied(false), 2000)
+    } catch {
+      toast.error('Kopyalanamadı')
+    }
+  }
 
   const handleRun = async () => {
     setIsRunning(true)
@@ -136,12 +152,12 @@ const InlineCode = ({ className, children, ...props }: { className?: string, chi
       const res = await fetch('/api/code/run', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ code: String(children).replace(/\n$/, ''), language: 'python' })
+        body: JSON.stringify({ code: codeContent, language: 'python' })
       })
       const data = await res.json()
-      setOutput(data.output || 'No output')
-    } catch (err) {
-      setOutput('Execution failed.')
+      setOutput(data.output || 'Çıktı üretilmedi.')
+    } catch {
+      setOutput('Çalıştırma başarısız oldu.')
     } finally {
       setIsRunning(false)
     }
@@ -151,22 +167,65 @@ const InlineCode = ({ className, children, ...props }: { className?: string, chi
     return (
       <div className="relative my-4 rounded-xl overflow-hidden border border-border bg-background-secondary/50 font-dmmono">
         <div className="flex items-center justify-between px-4 py-2 bg-accent/30 border-b border-border text-xs text-muted-foreground">
-          <span>{language || 'text'}</span>
-          {isPython && (
-            <button 
-              onClick={handleRun}
-              disabled={isRunning}
-              className="flex items-center gap-1 text-primary hover:text-primary/80 transition-colors bg-primary/10 px-2 py-1 rounded"
+          <div className="flex items-center gap-2">
+            <span className="font-semibold uppercase tracking-wider text-[11px] text-primary/80">{language || 'kod'}</span>
+            {isWebPreview && (
+              <button
+                type="button"
+                onClick={() => setShowPreview(!showPreview)}
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium transition ${
+                  showPreview ? 'bg-primary text-primary-foreground' : 'bg-primary/10 text-primary hover:bg-primary/20'
+                }`}
+              >
+                {showPreview ? <><Code2 size={12} /> Kodu Göster</> : <><Eye size={12} /> Canlı Önizle</>}
+              </button>
+            )}
+          </div>
+          <div className="flex items-center gap-2">
+            {isPython && (
+              <button 
+                onClick={handleRun}
+                disabled={isRunning}
+                className="flex items-center gap-1 text-primary hover:text-primary/80 transition-colors bg-primary/10 px-2.5 py-1 rounded text-xs font-medium"
+              >
+                {isRunning ? 'Çalışıyor...' : 'Çalıştır ▶'}
+              </button>
+            )}
+            <button
+              onClick={handleCopy}
+              className="flex items-center gap-1 hover:text-foreground transition-colors px-2 py-1 rounded hover:bg-accent/50 text-[11px]"
+              title="Kodu Kopyala"
             >
-              {isRunning ? 'Çalışıyor...' : 'Çalıştır ▶'}
+              {copied ? <Check size={13} className="text-emerald-400" /> : <Copy size={13} />}
+              <span>{copied ? 'Kopyalandı' : 'Kopyala'}</span>
             </button>
-          )}
+          </div>
         </div>
-        <pre className="p-4 overflow-x-auto text-sm">
-          <code className={className} {...filterProps(props)}>
-            {children}
-          </code>
-        </pre>
+
+        {showPreview && isWebPreview ? (
+          <div className="p-4 bg-white dark:bg-zinc-950 min-h-[160px] flex items-center justify-center">
+            {language === 'svg' ? (
+              <div
+                className="w-full flex justify-center p-4"
+                dangerouslySetInnerHTML={{ __html: codeContent }}
+              />
+            ) : (
+              <iframe
+                title="Canlı Önizleme"
+                srcDoc={codeContent}
+                className="w-full h-80 rounded-lg border border-border bg-white"
+                sandbox="allow-scripts"
+              />
+            )}
+          </div>
+        ) : (
+          <pre className="p-4 overflow-x-auto text-sm">
+            <code className={className} {...filterProps(props)}>
+              {children}
+            </code>
+          </pre>
+        )}
+
         {output !== null && (
           <div className="p-4 bg-black/40 border-t border-border text-xs font-mono text-green-400">
             <div className="flex justify-between items-center mb-2">
