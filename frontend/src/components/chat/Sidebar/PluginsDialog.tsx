@@ -39,6 +39,7 @@ export default function PluginsDialog() {
     isWebSearch, setIsWebSearch,
     isImageMode, setIsImageMode,
     isHumanizer, setIsHumanizer,
+    isDeepResearch, setIsDeepResearch,
     isPromptEnhancer, setIsPromptEnhancer,
     isGrammarChecker, setIsGrammarChecker,
     isReasoning, setIsReasoning,
@@ -106,6 +107,16 @@ export default function PluginsDialog() {
               </div>
               <Button variant={isHumanizer ? "default" : "outline"} size="sm" onClick={() => setIsHumanizer(!isHumanizer)} className={isHumanizer ? "bg-primary text-primaryAccent" : ""}>
                 {isHumanizer ? 'Açık' : 'Kapalı'}
+              </Button>
+            </div>
+
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-primary/15 bg-accent p-3">
+              <div className="flex flex-col">
+                <span className="flex items-center gap-2 text-sm font-medium text-primary"><BookOpen size={16} /> Derin Araştırmacı (Deep Research)</span>
+                <span className="text-xs text-muted-foreground mt-1">Web siteleri ve PDF dökümanlarını tarayıp Yönetici Özet Dosyası ve insanlaştırılmış rapor üretir.</span>
+              </div>
+              <Button variant={isDeepResearch ? "default" : "outline"} size="sm" onClick={() => setIsDeepResearch(!isDeepResearch)} className={isDeepResearch ? "bg-primary text-primaryAccent" : ""}>
+                {isDeepResearch ? 'Açık' : 'Kapalı'}
               </Button>
             </div>
 

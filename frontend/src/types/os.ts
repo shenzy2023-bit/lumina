@@ -218,6 +218,24 @@ export interface ChatMessage {
   audio?: AudioData[]
   response_audio?: ResponseAudio
   sources?: {title: string, url: string}[]
+  researchDossier?: ResearchDossier
+}
+
+export interface ResearchPdfSource {
+  title: string
+  url: string
+  pages?: number
+  summarySnippet?: string
+}
+
+export interface ResearchDossier {
+  topic: string
+  summary?: string
+  sources: { title: string; url: string; snippet?: string }[]
+  pdfSources: ResearchPdfSource[]
+  context?: string
+  isHumanized?: boolean
+  expandedReport?: string
 }
 
 export interface AgentDetails {

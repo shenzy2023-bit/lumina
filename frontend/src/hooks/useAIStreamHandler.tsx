@@ -30,6 +30,7 @@ const useAIChatStreamHandler = () => {
   const temperature = useStore((state) => state.temperature)
   const persona = useStore((state) => state.persona)
   const isAgentMode = useStore((state) => state.isAgentMode)
+  const isDeepResearch = useStore((state) => state.isDeepResearch)
   const isMem0 = useStore((state) => state.isMem0)
   const isRag = useStore((state) => state.isRag)
   const isCouncilMode = useStore((state) => state.isCouncilMode)
@@ -119,6 +120,8 @@ const useAIChatStreamHandler = () => {
           session_id: sessionId,
           user_id: user?.id || "default_user",
           agent_mode: isAgentMode,
+          deep_research: isDeepResearch,
+          deep_research_humanize: isHumanizer,
           use_mem0: isMem0,
           use_rag: isRag,
           stream: true,
@@ -315,6 +318,16 @@ const useAIChatStreamHandler = () => {
                     return newMessages
                   })
                 }
+                if (parsed.research_dossier) {
+                  setMessages((prevMessages) => {
+                    const newMessages = [...prevMessages]
+                    const lastMessage = newMessages[newMessages.length - 1]
+                    if (lastMessage && lastMessage.role === 'agent') {
+                      lastMessage.researchDossier = parsed.research_dossier
+                    }
+                    return newMessages
+                  })
+                }
                 // Clear the streaming flag so the "Lumina düşünüyor" loader
                 // disappears once the stream is complete.
                 setMessages((prevMessages) => {
@@ -359,7 +372,7 @@ const useAIChatStreamHandler = () => {
       selectedModel, selectedModel2, sessionId, setSessionId,
       isFastMode, isWebSearch, isImageMode, isHumanizer, isPromptEnhancer,
       isGrammarChecker, isReasoning, isCompareMode,
-      isMem0, isRag, isAgentMode, temperature, persona,
+      isMem0, isRag, isAgentMode, isDeepResearch, temperature, persona,
       isCouncilMode, councilMembers, judgeModel
     ]
   )

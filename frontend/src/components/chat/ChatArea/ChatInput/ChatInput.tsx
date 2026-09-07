@@ -48,6 +48,18 @@ const SLASH_COMMANDS = [
     label: 'Eylem Planı Hazırla',
     desc: 'Hedefi uygulanabilir adımlara ve takvime böler',
     promptPrefix: 'Bu hedef için somut süreler, öncelikler ve sonraki adımları içeren uygulanabilir bir eylem planı çıkar:\n'
+  },
+  {
+    cmd: '/research',
+    label: 'Otonom Derin Araştırma (Deep Research)',
+    desc: 'Web ve PDF dökümanlarını tarayıp özet ve insanlaştırılmış dosya üretir',
+    promptPrefix: 'Aşağıdaki konuyu web ve PDF dökümanları üzerinden derinlemesine araştırıp Yönetici Özet Dosyası hazırla:\n'
+  },
+  {
+    cmd: '/derin-arastirma',
+    label: 'Derin Araştırma & PDF Analizi',
+    desc: 'Tüm internetteki PDF ve makaleleri tarayarak kapsamlı dosya oluşturur',
+    promptPrefix: 'Aşağıdaki konuyu tüm web ve PDF dökümanlarını tarayarak derinlemesine araştır:\n'
   }
 ]
 
@@ -133,6 +145,8 @@ const ChatInput = () => {
   }, [initialPrompt, setInitialPrompt, chatInputRef])
   const isAgentMode = useStore((state) => state.isAgentMode)
   const setIsAgentMode = useStore((state) => state.setIsAgentMode)
+  const isDeepResearch = useStore((state) => state.isDeepResearch)
+  const setIsDeepResearch = useStore((state) => state.setIsDeepResearch)
   const isStreaming = useStore((state) => state.isStreaming)
 
   // Last assistant message for TTS auto-speak
@@ -547,6 +561,13 @@ const ChatInput = () => {
                 icon: 'users',
                 state: isCouncilMode,
                 toggle: () => setIsCouncilMode(!isCouncilMode)
+              },
+              {
+                key: 'deep_research',
+                label: 'Derin Araştırma',
+                icon: 'document',
+                state: isDeepResearch,
+                toggle: () => setIsDeepResearch(!isDeepResearch)
               }
             ].map(({ key, label, icon, state, toggle }) => (
               <Button
@@ -565,6 +586,24 @@ const ChatInput = () => {
               </Button>
             ))}
           </div>
+
+          {isDeepResearch && (
+            <div className="mx-4 flex items-center justify-between gap-2 rounded-xl border border-primary/30 bg-primary/10 px-3.5 py-1.5 text-xs text-primary shadow-sm">
+              <div className="flex items-center gap-2">
+                <span className="h-2 w-2 rounded-full bg-primary animate-pulse" />
+                <span className="font-semibold">Derin Araştırma Modu Aktif:</span>
+                <span className="text-muted-foreground text-[11px] line-clamp-1">
+                  İnternetteki web siteleri ve PDF dökümanları taranıp Yönetici Özet Dosyası ve insanlaştırılmış rapor üretilecek.
+                </span>
+              </div>
+              <button
+                onClick={() => setIsDeepResearch(false)}
+                className="text-[11px] font-medium text-primary/70 hover:text-primary underline ml-2 shrink-0"
+              >
+                Kapat
+              </button>
+            </div>
+          )}
 
           {isSlashMenuOpen && filteredCommands.length > 0 && (
             <div className="absolute bottom-full mb-2 left-4 right-4 sm:left-14 sm:right-14 z-30 overflow-hidden rounded-2xl border border-primary/25 bg-background/95 p-2 shadow-2xl backdrop-blur-md">

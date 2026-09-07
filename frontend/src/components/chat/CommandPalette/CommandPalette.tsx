@@ -16,7 +16,8 @@ import {
   Users,
   ShieldCheck,
   Command,
-  ArrowRight
+  ArrowRight,
+  BookOpen
 } from 'lucide-react'
 
 export const CommandPalette = () => {
@@ -37,6 +38,8 @@ export const CommandPalette = () => {
     setIsWebSearch,
     isAgentMode,
     setIsAgentMode,
+    isDeepResearch,
+    setIsDeepResearch,
     isCouncilMode,
     setIsCouncilMode,
     mode
@@ -117,6 +120,14 @@ export const CommandPalette = () => {
         subtitle: 'Farklı uzman modellerin ortak kararı',
         icon: <Users className="h-4 w-4 text-amber-400" />,
         run: () => setIsCouncilMode(!isCouncilMode)
+      },
+      {
+        id: 'toggle-deep-research',
+        category: 'Eylemler',
+        title: isDeepResearch ? 'Derin Araştırmayı Kapat' : 'Otonom Derin Araştırmacı (Deep Research)',
+        subtitle: 'İnternetteki web ve PDF dökümanlarını tarayıp özet & insanlaştırılmış dosya üretir',
+        icon: <BookOpen className="h-4 w-4 text-emerald-400" />,
+        run: () => setIsDeepResearch(!isDeepResearch)
       }
     ]
 
@@ -143,6 +154,8 @@ export const CommandPalette = () => {
     setIsWebSearch,
     isAgentMode,
     setIsAgentMode,
+    isDeepResearch,
+    setIsDeepResearch,
     isCouncilMode,
     setIsCouncilMode,
     router

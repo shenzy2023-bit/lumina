@@ -14,6 +14,7 @@ import { toast } from 'sonner'
 import { Pin, GitBranch, BookmarkPlus, Brain, ChevronDown, Archive, Trophy, Globe } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import DocumentExporter from './DocumentExporter'
+import { ResearchDossierViewer } from './ResearchDossierViewer'
 
 interface MessageProps {
   message: ChatMessage
@@ -452,43 +453,53 @@ const AgentMessage = ({ message, runIndex }: MessageProps) => {
             <DocumentExporter content={message.content || ''} modelName={message.modelName} />
           </div>
         </div>
-        <div className="text-md rounded-lg font-geist text-secondary prose-p:my-2">
-          {messageContent}
-        </div>
-        {message.sources && message.sources.length > 0 && (
-          <div className="mt-4 border-t border-border/50 pt-3 font-geist">
-            <div className="flex items-center gap-1.5 text-xs font-semibold text-primary mb-2.5">
-              <Globe size={14} className="text-primary" />
-              <span>İncelenen Web Kaynakları ({message.sources.length})</span>
+        {message.researchDossier ? (
+          <ResearchDossierViewer
+            dossier={message.researchDossier}
+            mainContent={message.content}
+            modelName={message.modelName}
+          />
+        ) : (
+          <>
+            <div className="text-md rounded-lg font-geist text-secondary prose-p:my-2">
+              {messageContent}
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-              {message.sources.map((s, idx) => {
-                let domain = ''
-                try {
-                  domain = new URL(s.url).hostname.replace('www.', '')
-                } catch {
-                  domain = s.url
-                }
-                return (
-                  <a
-                    key={idx}
-                    href={s.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="flex flex-col justify-between p-2.5 rounded-xl border border-border/60 bg-accent/40 hover:border-primary/40 hover:bg-accent/70 transition group"
-                  >
-                    <span className="text-xs font-medium text-foreground group-hover:text-primary line-clamp-2 leading-snug">
-                      {s.title || domain}
-                    </span>
-                    <div className="flex items-center gap-1 mt-2 text-[10px] text-muted-foreground font-mono">
-                      <span className="h-1.5 w-1.5 rounded-full bg-primary/70" />
-                      <span className="truncate">{domain}</span>
-                    </div>
-                  </a>
-                )
-              })}
-            </div>
-          </div>
+            {message.sources && message.sources.length > 0 && (
+              <div className="mt-4 border-t border-border/50 pt-3 font-geist">
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-primary mb-2.5">
+                  <Globe size={14} className="text-primary" />
+                  <span>İncelenen Web Kaynakları ({message.sources.length})</span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                  {message.sources.map((s, idx) => {
+                    let domain = ''
+                    try {
+                      domain = new URL(s.url).hostname.replace('www.', '')
+                    } catch {
+                      domain = s.url
+                    }
+                    return (
+                      <a
+                        key={idx}
+                        href={s.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex flex-col justify-between p-2.5 rounded-xl border border-border/60 bg-accent/40 hover:border-primary/40 hover:bg-accent/70 transition group"
+                      >
+                        <span className="text-xs font-medium text-foreground group-hover:text-primary line-clamp-2 leading-snug">
+                          {s.title || domain}
+                        </span>
+                        <div className="flex items-center gap-1 mt-2 text-[10px] text-muted-foreground font-mono">
+                          <span className="h-1.5 w-1.5 rounded-full bg-primary/70" />
+                          <span className="truncate">{domain}</span>
+                        </div>
+                      </a>
+                    )
+                  })}
+                </div>
+              </div>
+            )}
+          </>
         )}
       </div>
     </div>

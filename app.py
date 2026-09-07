@@ -17,7 +17,7 @@ import ipaddress
 import socket
 import subprocess
 import tempfile
-from typing import TYPE_CHECKING, List, Dict, Any, Optional, AsyncGenerator, Union, Callable
+from typing import TYPE_CHECKING, List, Dict, Any, Optional, AsyncGenerator, Union, Callable, Awaitable
 
 from fastapi import FastAPI, HTTPException, BackgroundTasks, Request, UploadFile, File, Form
 from fastapi.responses import StreamingResponse, JSONResponse
@@ -75,6 +75,7 @@ from llm_manager.core.web_research import bounded_search_query, classify_query
 from llm_manager.core.rag_contract import build_rag_status
 from llm_manager.core.agent_manager import AgentManager
 from llm_manager.core.github_explorer import extract_github_targets, fetch_github_context
+from llm_manager.core.deep_research import DeepResearchManager
 
 def _env_bool(name: str, default: bool) -> bool:
     """Parse a boolean env var, tolerating empty/whitespace/garbage values."""
@@ -272,6 +273,15 @@ class ChatRequest(BaseModel):
     council_members: List[dict] = Field(default_factory=list)
     judge_model: Optional[str] = None
     attached_images: Optional[List[str]] = None
+    deep_research: bool = False
+    deep_research_humanize: bool = False
+
+class ResearchExpandRequest(BaseModel):
+    topic: str
+    dossier_summary: str
+    model_name: Optional[str] = "gemini/gemini-3.8-flash"
+    humanize: Optional[bool] = True
+    context: Optional[str] = ""
 
 class RenameSessionRequest(BaseModel):
     name: str
@@ -394,6 +404,85 @@ Adım 3: Sadece nihai insanlaştırılmış metni ver."""
 
     if getattr(request, "system_prompt", None):
         dict_messages.insert(0, {"role": "system", "content": request.system_prompt})
+
+
+async def _handle_deep_research_context(
+    request: ChatRequest,
+    dict_messages: list,
+    status_callback: Optional[Callable[[str], Awaitable[None]]] = None,
+) -> dict:
+    """Execute autonomous deep research across web and PDF documents."""
+    last_user_msg = next((m for m in reversed(dict_messages) if m.get("role") == "user"), None)
+    topic = ""
+    if last_user_msg:
+        if isinstance(last_user_msg.get("content"), str):
+            topic = last_user_msg["content"]
+        elif isinstance(last_user_msg.get("content"), list):
+            topic = " ".join(c.get("text", "") for c in last_user_msg["content"] if isinstance(c, dict) and c.get("type") == "text")
+
+    topic = topic.strip()
+    deep_mgr = DeepResearchManager.get_instance()
+
+    if status_callback:
+        await status_callback("🔍 [1/5] Araştırma konusu analiz ediliyor ve arama stratejisi planlanıyor...")
+
+    queries = deep_mgr.plan_research_queries(topic)
+
+    if status_callback:
+        await status_callback("🌐 [2/5] Web kaynakları, veri tabanları ve akademik dizinler taranıyor...")
+
+    search_targets = await deep_mgr.search_all_angles(queries)
+
+    if status_callback:
+        await status_callback("📄 [3/5] İnternetteki PDF ve dökümanlar tespit edildi, indiriliyor ve okunuyor...")
+
+    extracted = await deep_mgr.crawl_and_extract(search_targets, status_callback=status_callback)
+    web_sources = extracted.get("web", [])
+    pdf_sources = extracted.get("pdf", [])
+
+    if status_callback:
+        await status_callback("📊 [4/5] Taranan PDF ve web bulguları çapraz doğrulanıyor...")
+
+    research_context = deep_mgr.build_research_context(web_sources, pdf_sources)
+
+    if status_callback:
+        await status_callback("📝 [5/5] Yönetici Özet Dosyası sentezleniyor...")
+
+    dossier_system_prompt = deep_mgr.get_executive_dossier_prompt(topic, research_context)
+    dict_messages.insert(0, {"role": "system", "content": dossier_system_prompt})
+
+    clean_web_sources = [
+        {"title": s.get("title", ""), "url": s.get("url", ""), "snippet": s.get("snippet", "")}
+        for s in web_sources
+    ]
+    clean_pdf_sources = [
+        {
+            "title": p.get("title", "") or "PDF Belgesi",
+            "url": p.get("url", ""),
+            "pages": p.get("pages", 0),
+            "summarySnippet": (p.get("content") or p.get("snippet", ""))[:300],
+        }
+        for p in pdf_sources
+    ]
+
+    research_dossier = {
+        "topic": topic,
+        "sources": clean_web_sources,
+        "pdfSources": clean_pdf_sources,
+        "context": research_context[:10000],
+        "isHumanized": bool(getattr(request, "deep_research_humanize", False) or getattr(request, "humanizer", False)),
+    }
+
+    all_sources = clean_web_sources + [
+        {"title": f"📄 {p['title']} ({p['pages']} Sayfa)", "url": p["url"]}
+        for p in clean_pdf_sources
+        if p.get("url")
+    ]
+
+    return {
+        "research_dossier": research_dossier,
+        "sources": all_sources,
+    }
 
 
 async def _build_context(request: ChatRequest, dict_messages: list, status_callback=None) -> dict:
@@ -569,7 +658,7 @@ async def _apply_auto_triggers(dict_messages: list, request: ChatRequest, status
         "performed": False,
         "sources_count": 0,
     }
-    should_search = decision.should_search
+    should_search = decision.should_search and not getattr(request, "deep_research", False)
     if should_search:
         if status_callback:
             await status_callback("Güncel bilgi gerektiği için internet araştırması başlatılıyor...")
@@ -795,12 +884,21 @@ async def chat(request: Request, payload: ChatRequest, background_tasks: Backgro
         
     last_user_content = _get_text_content(request.messages[-1].content) if request.messages else ""
 
+    deep_meta = None
+    if getattr(request, "deep_research", False):
+        deep_meta = await _handle_deep_research_context(request, dict_messages)
+
     # Build context (Mem0 + RAG + URL crawl)
     context_metadata = await _build_context(request, dict_messages)
 
     # Auto-triggers
     metadata = await _apply_auto_triggers(dict_messages, request)
     metadata["rag"] = context_metadata["rag"]
+    if deep_meta:
+        if deep_meta.get("sources"):
+            metadata["sources"] = (metadata.get("sources") or []) + deep_meta["sources"]
+        if deep_meta.get("research_dossier"):
+            metadata["research_dossier"] = deep_meta["research_dossier"]
 
     # System prompt injections
     _build_system_prompt_injections(request, dict_messages)
@@ -887,7 +985,10 @@ async def chat_stream(request: Request, payload: ChatRequest, background_tasks: 
         async def prepare_context():
             try:
                 agent_meta = None
-                if request.agent_mode:
+                deep_meta = None
+                if getattr(request, "deep_research", False):
+                    deep_meta = await _handle_deep_research_context(request, dict_messages, status_callback=status_cb)
+                elif request.agent_mode:
                     agent_mgr = AgentManager.get_instance()
                     agent_meta = await agent_mgr.prepare_agent_context(request, dict_messages, status_callback=status_cb)
                 context_metadata = await _build_context(request, dict_messages, status_callback=status_cb)
@@ -898,6 +999,11 @@ async def chat_stream(request: Request, payload: ChatRequest, background_tasks: 
                         meta["sources"] = (meta.get("sources") or []) + agent_meta["sources"]
                     if agent_meta.get("web_research", {}).get("performed"):
                         meta["web_research"] = agent_meta["web_research"]
+                if deep_meta:
+                    if deep_meta.get("sources"):
+                        meta["sources"] = (meta.get("sources") or []) + deep_meta["sources"]
+                    if deep_meta.get("research_dossier"):
+                        meta["research_dossier"] = deep_meta["research_dossier"]
                 _build_system_prompt_injections(request, dict_messages)
                 return meta
             finally:
@@ -953,12 +1059,13 @@ async def chat_stream(request: Request, payload: ChatRequest, background_tasks: 
                 if request.use_mem0 and last_user_content:
                     background_tasks.add_task(mem0_manager.add_interaction, last_user_content, full_response, user_id=request.user_id, router=router, eval_model=request.model_name)
                 
-                yield f"data: {json.dumps({'chunk': '', 'done': True, 'session_id': session_id, 'sources': sources, 'citations': citations, 'rag': meta.get('rag', {}), 'web_research': meta.get('web_research', {})})}\n\n"
+                yield f"data: {json.dumps({'chunk': '', 'done': True, 'session_id': session_id, 'sources': sources, 'citations': citations, 'rag': meta.get('rag', {}), 'web_research': meta.get('web_research', {}), 'research_dossier': meta.get('research_dossier')})}\n\n"
                 return # End stream generator for council mode
 
             is_cacheable = (
                 not LOW_MEMORY_MODE and
                 not request.agent_mode and
+                not getattr(request, "deep_research", False) and
                 not request.image_mode and
                 not request.web_search and
                 not request.use_rag and
@@ -1046,7 +1153,7 @@ async def chat_stream(request: Request, payload: ChatRequest, background_tasks: 
             if request.use_mem0 and last_user_content:
                 background_tasks.add_task(mem0_manager.add_interaction, last_user_content, full_response, user_id=request.user_id, router=router, eval_model=request.model_name)
 
-            yield f"data: {json.dumps({'chunk': '', 'done': True, 'session_id': session_id, 'sources': sources, 'citations': citations, 'rag': meta.get('rag', {}), 'web_research': meta.get('web_research', {})})}\n\n"
+            yield f"data: {json.dumps({'chunk': '', 'done': True, 'session_id': session_id, 'sources': sources, 'citations': citations, 'rag': meta.get('rag', {}), 'web_research': meta.get('web_research', {}), 'research_dossier': meta.get('research_dossier')})}\n\n"
 
         except Exception as e:
             logger.error(f"Stream hatası: {traceback.format_exc()}")
@@ -1061,6 +1168,53 @@ async def chat_stream(request: Request, payload: ChatRequest, background_tasks: 
             "Connection": "keep-alive",
         }
     )
+
+
+# ─── Deep Research Stage 2 Expansion Endpoint ───────────────────────────────
+
+@app.post("/api/research/expand")
+@limiter.limit("10/minute")
+async def expand_research_report(request: Request, payload: ResearchExpandRequest):
+    """
+    Stage 2 of Deep Research:
+    Expands the Executive Summary Dossier into a comprehensive, multi-chapter
+    long-form research paper, integrated with Lumina's Humanizer pipeline
+    to achieve 100% natural human writing (0% AI detection).
+    """
+    deep_mgr = DeepResearchManager.get_instance()
+    effective_model = payload.model_name or "gemini/gemini-3.8-flash"
+
+    prompt = deep_mgr.get_comprehensive_report_prompt(
+        topic=payload.topic,
+        context=payload.context or "",
+        dossier=payload.dossier_summary,
+    )
+
+    loop = asyncio.get_running_loop()
+    raw_report = await loop.run_in_executor(
+        None,
+        lambda: router.generate(
+            messages=[{"role": "user", "content": prompt}],
+            model_name=effective_model,
+            max_new_tokens=4096,
+            temperature=0.7,
+        ),
+    )
+
+    if payload.humanize:
+        final_report = await deep_mgr.run_humanizer_pipeline(
+            text_to_humanize=raw_report,
+            router=router,
+            model_name=effective_model,
+        )
+    else:
+        final_report = raw_report
+
+    return {
+        "topic": payload.topic,
+        "is_humanized": bool(payload.humanize),
+        "expanded_report": final_report,
+    }
 
 
 # ─── RAG Endpoints ────────────────────────────────────────────────────────────

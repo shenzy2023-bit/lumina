@@ -92,6 +92,8 @@ interface Store {
   setPersonas: (personas: Persona[]) => void
   isAgentMode: boolean
   setIsAgentMode: (val: boolean) => void
+  isDeepResearch: boolean
+  setIsDeepResearch: (val: boolean) => void
   mode: 'agent' | 'team'
   setMode: (mode: 'agent' | 'team') => void
   sessionsData: SessionEntry[] | null
@@ -238,6 +240,8 @@ export const useStore = create<Store>()(
       setPersonas: (personas) => set(() => ({ personas })),
       isAgentMode: false,
       setIsAgentMode: (val) => set(() => ({ isAgentMode: val })),
+      isDeepResearch: false,
+      setIsDeepResearch: (val) => set(() => ({ isDeepResearch: val })),
       mode: 'agent',
       setMode: (mode) => set(() => ({ mode })),
       sessionsData: null,
