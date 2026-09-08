@@ -32,8 +32,19 @@ def test_clean_html_and_pdf_candidate():
 def test_plan_research_queries():
     mgr = DeepResearchManager.get_instance()
     queries = mgr.plan_research_queries("Kuantum hesaplama algoritmaları ve qiskit")
-    assert len(queries) == 3
+    assert len(queries) == 5
     assert any("filetype:pdf" in q for q in queries)
+    assert any("site:edu" in q for q in queries)
+    assert any("tartışmalar" in q for q in queries)
+
+    # Verify fsa.md prompt compliance
+    dossier_prompt = mgr.get_executive_dossier_prompt("Kuantum", "Örnek bağlam")
+    assert "Bilgi Sentezleyici Asistan" in dossier_prompt
+    assert "ANLIK ARAŞTIRMA ÖZETİ" in dossier_prompt
+
+    report_prompt = mgr.get_comprehensive_report_prompt("Kuantum", "Örnek bağlam", "Özet")
+    assert "Bilgi Sentezleyici Asistan" in report_prompt
+    assert "Kapsamlı Araştırma ve Sentez Raporu" in report_prompt
 
 
 @pytest.mark.asyncio

@@ -1,11 +1,12 @@
 'use client'
 
 import React, { useState } from 'react'
-import { FileText, ExternalLink, Sparkles, BookOpen, Layers, ChevronDown, ChevronRight, Loader2, Globe, FileCheck, CheckCircle2 } from 'lucide-react'
+import { FileText, ExternalLink, Sparkles, BookOpen, Layers, ChevronDown, ChevronRight, Loader2, Globe, FileCheck, CheckCircle2, MessageSquarePlus } from 'lucide-react'
 import type { ResearchDossier } from '@/types/os'
 import MarkdownRenderer from '@/components/ui/typography/MarkdownRenderer'
 import { Button } from '@/components/ui/button'
 import { toast } from 'sonner'
+import { useStore } from '@/store'
 import DocumentExporter from './DocumentExporter'
 
 interface ResearchDossierViewerProps {
@@ -26,6 +27,17 @@ export const ResearchDossierViewer: React.FC<ResearchDossierViewerProps> = ({
 
   const pdfCount = dossier.pdfSources?.length || 0
   const webCount = dossier.sources?.length || 0
+
+  const chatInputRef = useStore((state) => state.chatInputRef)
+
+  const handleChipClick = (question: string) => {
+    if (chatInputRef && chatInputRef.current) {
+      chatInputRef.current.value = question
+      chatInputRef.current.focus()
+      chatInputRef.current.dispatchEvent(new Event('input', { bubbles: true }))
+      toast.info('Soru girdi kutusuna aktarıldı, gönderebilirsiniz.')
+    }
+  }
 
   const handleExpandWithHumanizer = async () => {
     setIsExpanding(true)
@@ -171,16 +183,41 @@ export const ResearchDossierViewer: React.FC<ResearchDossierViewerProps> = ({
               </MarkdownRenderer>
             </div>
 
+            {/* Quick Follow-up Question Chips (fsa.md Output 2) */}
+            <div className="mt-4 pt-3 border-t border-border/40">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground mb-2">
+                <MessageSquarePlus className="h-3.5 w-3.5 text-primary" />
+                <span>Bu araştırma hakkında soru sorun (Sohbet içi takip):</span>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  "🔍 Karşıt görüşler, çelişkiler ve tartışmalar neler?",
+                  "📊 İstatistiksel veriler ve sayısal bulguları detaylandır.",
+                  "🧭 Gelecek öngörüleri, potansiyel riskler ve fırsatlar neler?",
+                  "📑 İncelenen kaynakların güvenilirlik değerlendirmesini yap."
+                ].map((chip, idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => handleChipClick(chip)}
+                    className="rounded-lg border border-border/60 bg-background/70 px-2.5 py-1 text-xs text-muted-foreground hover:text-foreground hover:border-primary/40 hover:bg-accent/40 transition-colors cursor-pointer text-left"
+                  >
+                    {chip}
+                  </button>
+                ))}
+              </div>
+            </div>
+
             {/* Stage 2 Action Callout if not yet generated */}
             {!expandedReport && (
               <div className="mt-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 rounded-xl border border-primary/30 bg-primary/5 p-3.5">
                 <div className="space-y-0.5">
                   <div className="flex items-center gap-2 text-xs font-semibold text-primary">
                     <Sparkles className="h-4 w-4 text-amber-400" />
-                    <span>2. Aşama: Humanizer ile Kapsamlı Derin Rapor</span>
+                    <span>2. Aşama: Tek Tuşla Detaylı Araştırma Raporu (fsa.md)</span>
                   </div>
                   <p className="text-xs text-muted-foreground">
-                    Bu araştırmayı tüm detayları, vaka analizleri ve %0 AI tespiti verecek doğal insan kalemiyle uzun rapora dönüştürün.
+                    Toplanan tüm bilgiyi kullanarak 10 ana başlıktan oluşan, akademik ve profesyonel standartta detaylı araştırma raporu oluşturun.
                   </p>
                 </div>
                 <Button
@@ -192,12 +229,12 @@ export const ResearchDossierViewer: React.FC<ResearchDossierViewerProps> = ({
                   {isExpanding ? (
                     <>
                       <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
-                      İnsanlaştırılıyor...
+                      Rapor Hazırlanıyor...
                     </>
                   ) : (
                     <>
                       <Sparkles className="mr-1.5 h-3.5 w-3.5" />
-                      Humanizer ile Tam Raporu Genişlet
+                      Detaylı Rapor Oluştur
                     </>
                   )}
                 </Button>

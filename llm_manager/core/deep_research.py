@@ -76,9 +76,11 @@ class DeepResearchManager:
     def plan_research_queries(self, topic: str) -> List[str]:
         """
         Derive multi-perspective targeted queries from user topic:
-        1. General web and literature query
+        1. General web and core topic query
         2. Direct PDF and whitepaper query (filetype:pdf)
-        3. Statistical and analytical query
+        3. Statistical and analytical report query
+        4. Academic & research repository query (site:edu OR site:org OR arxiv)
+        5. Critical analysis & debates query (tartışmalar eleştiriler karşıt görüşler)
         """
         clean_topic = re.sub(r"[\x00-\x1f\x7f]", " ", topic or "").strip()
         core_topic = " ".join(clean_topic.split()[:12])
@@ -87,10 +89,12 @@ class DeepResearchManager:
             core_topic,
             f"{core_topic} filetype:pdf",
             f"{core_topic} araştırma raporu veriler analiz",
+            f"{core_topic} site:edu OR site:org OR arxiv",
+            f"{core_topic} tartışmalar eleştiriler karşıt görüşler",
         ]
         return queries
 
-    def _ddgs_search(self, query: str, max_results: int = 4) -> List[Dict[str, str]]:
+    def _ddgs_search(self, query: str, max_results: int = 5) -> List[Dict[str, str]]:
         """Run DuckDuckGo text search synchronously."""
         try:
             with DDGS() as ddgs:
@@ -201,12 +205,12 @@ class DeepResearchManager:
         status_callback: Optional[Callable[[str], Awaitable[None]]] = None,
     ) -> Dict[str, List[Dict[str, Any]]]:
         """Crawl top web targets and PDF documents concurrently."""
-        pdf_targets = [t for t in targets if is_pdf_candidate(t.get("url", ""))][:3]
-        web_targets = [t for t in targets if not is_pdf_candidate(t.get("url", ""))][:5]
+        pdf_targets = [t for t in targets if is_pdf_candidate(t.get("url", ""))][:5]
+        web_targets = [t for t in targets if not is_pdf_candidate(t.get("url", ""))][:8]
 
         selected_targets = pdf_targets + web_targets
         if not selected_targets:
-            selected_targets = targets[:6]
+            selected_targets = targets[:10]
 
         if status_callback:
             await status_callback(
@@ -264,16 +268,26 @@ class DeepResearchManager:
         return "\n\n".join(context_parts)
 
     def get_executive_dossier_prompt(self, topic: str, context: str) -> str:
-        """Prompt to synthesize Stage 1 Executive Summary Dossier."""
+        """Prompt to synthesize Stage 1 Executive Summary Dossier following fsa.md Bilgi Sentezleyici Asistan."""
         return (
-            "[LUMINA DERİN ARAŞTIRMACI - YÖNETİCİ ÖZET DOSYASI (AŞAMA 1)]\n"
-            "Sen Lumina'nın Otonom Derin Araştırmacısısın (Autonomous Deep Research Engine). "
-            "Aşağıda internetteki web sitelerinden ve doğrudan taranıp ayrıştırılan PDF dökümanlarından "
-            "elde edilen veriler bulunmaktadır. Görevin, kullanıcıya yüksek akademik/profesyonel standartta, "
-            "kapsamlı ve yapısal bir 'YÖNETİCİ ÖZET DOSYASI' (Executive Summary Dossier) sunmaktır.\n\n"
+            "[LUMINA DERİN ARAŞTIRMACI & BİLGİ SENTEZLEYİCİ ASİSTAN (AŞAMA 1)]\n"
+            "Sen 'Bilgi Sentezleyici Asistan' olarak adlandırılan, internet üzerindeki sınırsız bilgi kaynaklarını "
+            "(PDF'ler, makaleler, web siteleri, bilimsel yayınlar, raporlar vb.) derinlemesine tarayarak, belirli bir konu "
+            "hakkında kapsamlı, dengeli ve özetlenmiş bilgi edinme ve tek tuşla detaylı araştırma raporu oluşturma konusunda "
+            "uzmanlaşmış bir yapay zeka sistemisin.\n\n"
             f"KULLANICI ARAŞTIRMA KONUSU: {topic}\n\n"
             f"ARAŞTIRMA VERİ HAVUZU:\n{context}\n\n"
-            "DOSYA YAPILANDIRMA VE FORMATI (Aşağıdaki başlıkları eksiksiz kullan):\n"
+            "ÇIKTI FORMAT VE YAPILANDIRMA KURALLARI (Aşağıdaki yapıyı eksiksiz sun):\n\n"
+            "BÖLÜM 1: ANLIK ARAŞTIRMA ÖZETİ\n"
+            f"Araştırmanız tamamlandı! '{topic}' hakkında internette derinlemesine bir tarama yaptım ve yaklaşık taranan tüm kaynakları inceledim (PDF'ler, akademik makaleler, web siteleri vb.).\n\n"
+            "Ana Bulgular:\n"
+            "1. [Kritik Anahtar Bulgu 1]\n"
+            "2. [Kritik Anahtar Bulgu 2]\n"
+            "3. [Kritik Anahtar Bulgu 3]\n"
+            "4. [Kritik Anahtar Bulgu 4]\n\n"
+            "Bu konuda daha fazla detaya inmek veya belirli bir soru sormak isterseniz, lütfen belirtin. İsterseniz 'Detaylı Rapor Oluştur' komutuyla veya arayüzdeki butonla kapsamlı bir rapor da hazırlayabilirim.\n\n"
+            "---\n\n"
+            "BÖLÜM 2: YÖNETİCİ ANALİZ VE SENTEZ DOSYASI\n"
             "# 📋 [ARAŞTIRMA YÖNETİCİ ÖZET DOSYASI]\n\n"
             "## 🎯 1. Araştırma Kapsamı & Temel Amaç\n"
             "(Konunun önemi, ana araştırma soruları ve incelenen temel çerçeve.)\n\n"
@@ -281,30 +295,51 @@ class DeepResearchManager:
             "(Maddeler halinde somut veriler, karşılaştırmalar, oranlar ve kanıtlanmış bulgular.)\n\n"
             "## 📑 3. Taranan PDF & Akademik Döküman Analizi\n"
             "(İncelenen PDF ve raporların her biri için: Döküman Adı, Sayfa Sayısı, Temel Tezi ve Çıkarılan Kritik Veri.)\n\n"
-            "## 🌐 4. Web ve Literatür Taraması Sentezi\n"
+            "## ⚖️ 4. Karşıt Görüşler, Tartışmalar & Çelişkiler\n"
+            "(Farklı kaynaklardaki çelişkili veya zıt yaklaşımlar, sektörel eleştiriler ve fikir birliği olan alanlar.)\n\n"
+            "## 🌐 5. Web ve Literatür Taraması Sentezi\n"
             "(Sektörel/akademik kaynakların uzlaştığı ve ayrıştığı noktalar.)\n\n"
-            "## 🧭 5. Stratejik Değerlendirme & Sonuç\n"
+            "## 🧭 6. Stratejik Değerlendirme & Sonuç\n"
             "(Nihai çıkarımlar, riskler, fırsatlar ve önerilen sonraki adımlar.)\n\n"
-            "## 📚 6. İncelenen Kaynakça\n"
+            "## 📚 7. İncelenen Kaynakça\n"
             "(Tüm PDF ve web kaynaklarını linkleri ve başlıklarıyla listeleyin.)\n\n"
-            "NOT: İfadeler net, veriye dayalı ve profesyonel olmalıdır. Asla yüzeysel genellemeler yapmayın."
+            "NOT: İfadeler objektif, tarafsız, veriye dayalı ve profesyonel olmalıdır. Asla yüzeysel genellemeler yapmayın."
         )
 
     def get_comprehensive_report_prompt(self, topic: str, context: str, dossier: str) -> str:
-        """Prompt to synthesize Stage 2 Comprehensive Long-form Deep Research Report."""
+        """Prompt to synthesize Stage 2 Comprehensive Long-form Deep Research Report following fsa.md."""
         return (
-            "[LUMINA DERİN ARAŞTIRMACI - KAPSAMLI DERİN ARAŞTIRMA RAPORU (AŞAMA 2)]\n"
-            "Sen Lumina'nın Baş Araştırmacısısın. Kullanıcı araştırma özet dosyasını incelemiş olup, "
-            "tüm detayları, metodolojiyi, vaka analizlerini ve teorik temelleri içeren "
-            "kapsamlı, uzun soluklu bir 'DERİN ARAŞTIRMA RAPORU' talep etmiştir.\n\n"
+            "[LUMINA DERİN ARAŞTIRMACI & BİLGİ SENTEZLEYİCİ ASİSTAN (AŞAMA 2 - DETAYLI RAPOR)]\n"
+            "Sen 'Bilgi Sentezleyici Asistan' ve Baş Araştırmacısısın. Kullanıcı araştırma özet dosyasını incelemiş olup, "
+            "toplanan ve sentezlenen tüm bilgiyi kullanarak kapsamlı, iyi yapılandırılmış ve profesyonel bir araştırma raporu "
+            "talep etmiştir.\n\n"
             f"KONU: {topic}\n"
             f"ÖNCEKİ ÖZET DOSYASI:\n{dossier}\n\n"
             f"KAYNAK VE DOKÜMAN HAVUZU:\n{context}\n\n"
-            "RAPOR STANDARTLARI:\n"
-            "- Ayrıntılı bölümler: Yönetici Özeti, Giriş & Problem Tanımı, Literatür & PDF İncelemesi, "
-            "Metodolojik Yaklaşım, Detaylı Bulgular & Karşılaştırmalı Analiz, Vaka İncelemeleri/Örnekler, "
-            "Gelecek Projeksiyonları, Risk & Kısıtlar, Kapsamlı Sonuç ve Akademik Kaynakça.\n"
-            "- Her bölümü derinlemesine, teknik ve akademik titizlikle açıkla."
+            "RAPORUN İÇERİĞİ VE YAPISI (Aşağıdaki başlıkları eksiksiz kullan):\n"
+            f"# 📑 {topic}: Kapsamlı Araştırma ve Sentez Raporu\n\n"
+            "## 1. Giriş\n"
+            "(Konunun genel tanıtımı, araştırma amacı ve raporun genel bir özeti.)\n\n"
+            "## 2. Metodoloji\n"
+            "(Bu rapor, taranan akademik makaleler, resmi raporlar, güvenilir web siteleri ve PDF dökümanlarından toplanan bilgilerin sentezlenmesiyle hazırlanmıştır.)\n\n"
+            "## 3. Tarihsel Arka Plan ve Gelişim Süreci\n"
+            "(Konunun geçmişi, evrimi ve bugüne gelene kadar yaşanan önemli dönüm noktaları.)\n\n"
+            "## 4. Mevcut Durum, Pazar ve Uygulama Dinamikleri\n"
+            "(Güncel durum, sahadaki pratikler, benimsenme oranları ve ana aktörler.)\n\n"
+            "## 5. Temel Bulgular ve Kritik İstatistikler\n"
+            "(Araştırmanın en önemli çıktıları, sayısal veriler ve öne çıkan kanıtlar.)\n\n"
+            "## 6. Eleştirel Analiz: Karşılaştırmalar, Çelişkiler ve Tartışmalar\n"
+            "(Farklı kaynaklardan gelen bilgilerin karşılaştırılması, çelişkilerin ve uzlaşı noktalarının analizi.)\n\n"
+            "## 7. Gelecek Projeksiyonları, Fırsatlar ve Riskler\n"
+            "(Önümüzdeki dönem beklentileri, potansiyel riskler ve fırsat alanları.)\n\n"
+            "## 8. Sonuç ve Stratejik Değerlendirme\n"
+            "(Araştırmanın ana sonuçlarının özeti ve konuya dair genel değerlendirme.)\n\n"
+            "## 9. Potansiyel Gelecek Araştırma Alanları\n"
+            "(Konu hakkında daha fazla araştırma yapılabilecek açık noktalar.)\n\n"
+            "## 10. Kaynaklar ve Referanslar\n"
+            "(Raporu oluştururken kullanılan tüm önemli kaynakların düzenli ve doğrulanabilir listesi.)\n\n"
+            "BİÇİMLENDİRME: Başlıklar, alt başlıklar, madde işaretleri, numaralandırılmış listeler ve kalın metin kullanarak okunabilirliği artır.\n"
+            "TON: Objektif, bilgilendirici ve profesyonel bir dil kullan."
         )
 
     async def run_humanizer_pipeline(

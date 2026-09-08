@@ -405,13 +405,31 @@ Adım 3: Sadece nihai insanlaştırılmış metni ver."""
     if getattr(request, "system_prompt", None):
         dict_messages.insert(0, {"role": "system", "content": request.system_prompt})
 
+    # Follow-up research synthesis: if prior turns contain deep research dossier, maintain Bilgi Sentezleyici persona
+    has_prior_research = any(
+        m.get("role") == "assistant" and (
+            "ARAŞTIRMA YÖNETİCİ ÖZET DOSYASI" in str(m.get("content", "")) or
+            "Anlık Araştırma Özeti" in str(m.get("content", ""))
+        )
+        for m in dict_messages[:-1]
+    )
+    if has_prior_research and not getattr(request, "deep_research", False):
+        dict_messages.insert(0, {
+            "role": "system",
+            "content": (
+                "Sen 'Bilgi Sentezleyici Asistan' olarak önceki derin araştırma dosyasını ve taranan dökümanları temel alarak "
+                "kullanıcının takip sorularını yanıtlıyorsun. Yanıtlarında önceki araştırmadaki somut bulguları, karşılaştırmaları, "
+                "çelişkili noktaları ve verileri kullanarak tarafsız, kapsamlı ve doyurucu açıklamalar yap."
+            )
+        })
+
 
 async def _handle_deep_research_context(
     request: ChatRequest,
     dict_messages: list,
     status_callback: Optional[Callable[[str], Awaitable[None]]] = None,
 ) -> dict:
-    """Execute autonomous deep research across web and PDF documents."""
+    """Execute autonomous deep research across web and PDF documents following fsa.md."""
     last_user_msg = next((m for m in reversed(dict_messages) if m.get("role") == "user"), None)
     topic = ""
     if last_user_msg:
@@ -424,29 +442,29 @@ async def _handle_deep_research_context(
     deep_mgr = DeepResearchManager.get_instance()
 
     if status_callback:
-        await status_callback("🔍 [1/5] Araştırma konusu analiz ediliyor ve arama stratejisi planlanıyor...")
+        await status_callback("🔍 [1/5] Araştırma konusu analiz ediliyor ve çok açılı arama stratejisi planlanıyor...")
 
     queries = deep_mgr.plan_research_queries(topic)
 
     if status_callback:
-        await status_callback("🌐 [2/5] Web kaynakları, veri tabanları ve akademik dizinler taranıyor...")
+        await status_callback("🌐 [2/5] Web kaynakları, akademik dizinler ve resmi raporlar taranıyor...")
 
     search_targets = await deep_mgr.search_all_angles(queries)
 
     if status_callback:
-        await status_callback("📄 [3/5] İnternetteki PDF ve dökümanlar tespit edildi, indiriliyor ve okunuyor...")
+        await status_callback("📄 [3/5] Tespit edilen PDF dökümanları ve analiz raporları indiriliyor ve okunuyor...")
 
     extracted = await deep_mgr.crawl_and_extract(search_targets, status_callback=status_callback)
     web_sources = extracted.get("web", [])
     pdf_sources = extracted.get("pdf", [])
 
     if status_callback:
-        await status_callback("📊 [4/5] Taranan PDF ve web bulguları çapraz doğrulanıyor...")
+        await status_callback("📊 [4/5] Taranan PDF ve web bulguları sentezlenip çapraz doğrulanıyor...")
 
     research_context = deep_mgr.build_research_context(web_sources, pdf_sources)
 
     if status_callback:
-        await status_callback("📝 [5/5] Yönetici Özet Dosyası sentezleniyor...")
+        await status_callback("📝 [5/5] Bilgi Sentezleyici Asistan Anlık Özet ve Yönetici Dosyası sentezleniyor...")
 
     dossier_system_prompt = deep_mgr.get_executive_dossier_prompt(topic, research_context)
     dict_messages.insert(0, {"role": "system", "content": dossier_system_prompt})
@@ -760,8 +778,6 @@ def _validate_attached_images(request: ChatRequest) -> None:
 
 async def _generate_response(request: ChatRequest, dict_messages: list) -> str:
     """Run the appropriate engine and return the final response."""
-    last_user_msg = next((m for m in reversed(dict_messages) if m["role"] == "user"), None)
-
     if request.agent_mode:
         return await AgentManager.get_instance().run(request, dict_messages, router=router)
     else:
