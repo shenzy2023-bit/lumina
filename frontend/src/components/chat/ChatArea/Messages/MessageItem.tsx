@@ -101,7 +101,7 @@ const handleExportZip = async (content: string) => {
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
-    a.download = `lumina_project_${Date.now()}.zip`
+    a.download = `project_${Date.now()}.zip`
     document.body.appendChild(a)
     a.click()
     document.body.removeChild(a)

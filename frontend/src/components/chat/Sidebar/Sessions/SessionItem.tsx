@@ -189,8 +189,8 @@ const SessionItem = ({
         blob = new Blob([jsonContent], { type: 'application/json;charset=utf-8;' })
         filename = `${safeTitle}.json`
       } else {
-        const mdContent = `# ${title || 'Lumina Sohbet'}\n\n` +
-          chatMessages.map((m) => `### ${m.role === 'user' ? 'Kullanıcı' : 'Lumina'}\n\n${m.content}\n`).join('\n---\n\n')
+        const mdContent = `# ${title || 'Sohbet'}\n\n` +
+          chatMessages.map((m) => `### ${m.role === 'user' ? 'Kullanıcı' : 'Asistan'}\n\n${m.content}\n`).join('\n---\n\n')
         blob = new Blob([mdContent], { type: 'text/markdown;charset=utf-8;' })
         filename = `${safeTitle}.md`
       }

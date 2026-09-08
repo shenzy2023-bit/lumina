@@ -19,7 +19,8 @@ export default function DocumentExporter({ content, modelName }: DocumentExporte
       const url = URL.createObjectURL(blob)
       const a = document.createElement('a')
       a.href = url
-      a.download = `lumina_${modelName ? modelName.replace(/[^a-zA-Z0-9]/g, '_') : 'report'}_${Date.now()}.md`
+      const safeModel = modelName ? modelName.replace(/[^a-zA-Z0-9]/g, '_') : 'rapor'
+      a.download = `${safeModel}_${Date.now()}.md`
       document.body.appendChild(a)
       a.click()
       document.body.removeChild(a)
@@ -41,7 +42,7 @@ export default function DocumentExporter({ content, modelName }: DocumentExporte
       const url = URL.createObjectURL(blob)
       const a = document.createElement('a')
       a.href = url
-      a.download = `lumina_text_${Date.now()}.txt`
+      a.download = `metin_${Date.now()}.txt`
       document.body.appendChild(a)
       a.click()
       document.body.removeChild(a)
@@ -68,7 +69,7 @@ export default function DocumentExporter({ content, modelName }: DocumentExporte
         <html lang="tr">
         <head>
           <meta charset="utf-8">
-          <title>Lumina Raporu - ${new Date().toLocaleDateString('tr-TR')}</title>
+          <title>Rapor - ${new Date().toLocaleDateString('tr-TR')}</title>
           <style>
             body {
               font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
@@ -78,23 +79,14 @@ export default function DocumentExporter({ content, modelName }: DocumentExporte
               max-width: 800px;
               margin: 0 auto;
             }
-            header {
-              border-bottom: 2px solid #6366f1;
-              padding-bottom: 16px;
-              margin-bottom: 24px;
-              display: flex;
-              justify-content: space-between;
-              align-items: flex-end;
-            }
-            .brand {
-              font-size: 24px;
-              font-weight: 800;
-              color: #4f46e5;
-              letter-spacing: -0.5px;
-            }
             .meta {
               font-size: 12px;
               color: #666;
+              margin-bottom: 24px;
+              padding-bottom: 12px;
+              border-bottom: 1px solid #e4e4e7;
+              display: flex;
+              justify-content: flex-end;
             }
             pre {
               background: #f4f4f5;
@@ -127,28 +119,15 @@ export default function DocumentExporter({ content, modelName }: DocumentExporte
               color: #4b5563;
               font-style: italic;
             }
-            footer {
-              margin-top: 48px;
-              padding-top: 16px;
-              border-top: 1px solid #e4e4e7;
-              font-size: 11px;
-              color: #888;
-              text-align: center;
-            }
             @media print {
               body { padding: 0; }
-              header { margin-top: 0; }
             }
           </style>
         </head>
         <body>
-          <header>
-            <div class="brand">LUMINA AI</div>
-            <div class="meta">
-              Model: ${modelName || 'Lumina Assistant'}<br>
-              Tarih: ${new Date().toLocaleString('tr-TR')}
-            </div>
-          </header>
+          <div class="meta">
+            <span>Tarih: ${new Date().toLocaleString('tr-TR')}</span>
+          </div>
           <div class="content">
             ${content
               .replace(/&/g, '&amp;')
@@ -158,9 +137,6 @@ export default function DocumentExporter({ content, modelName }: DocumentExporte
               .replace(/\n\n/g, '<p></p>')
               .replace(/\n/g, '<br>')}
           </div>
-          <footer>
-            Lumina Yapay Zeka Sistemi tarafından oluşturuldu.
-          </footer>
           <script>
             window.onload = function() {
               window.print();

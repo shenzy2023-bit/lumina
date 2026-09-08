@@ -87,7 +87,7 @@ export default function MermaidViewer({ chart }: MermaidViewerProps) {
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
-    a.download = `lumina_diagram_${Date.now()}.svg`
+    a.download = `diagram_${Date.now()}.svg`
     document.body.appendChild(a)
     a.click()
     document.body.removeChild(a)

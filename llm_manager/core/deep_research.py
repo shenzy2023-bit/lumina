@@ -270,7 +270,7 @@ class DeepResearchManager:
     def get_executive_dossier_prompt(self, topic: str, context: str) -> str:
         """Prompt to synthesize Stage 1 Executive Summary Dossier following fsa.md Bilgi Sentezleyici Asistan."""
         return (
-            "[LUMINA DERİN ARAŞTIRMACI & BİLGİ SENTEZLEYİCİ ASİSTAN (AŞAMA 1)]\n"
+            "[DERİN ARAŞTIRMACI & BİLGİ SENTEZLEYİCİ ASİSTAN (AŞAMA 1)]\n"
             "Sen 'Bilgi Sentezleyici Asistan' olarak adlandırılan, internet üzerindeki sınırsız bilgi kaynaklarını "
             "(PDF'ler, makaleler, web siteleri, bilimsel yayınlar, raporlar vb.) derinlemesine tarayarak, belirli bir konu "
             "hakkında kapsamlı, dengeli ve özetlenmiş bilgi edinme ve tek tuşla detaylı araştırma raporu oluşturma konusunda "
@@ -309,7 +309,7 @@ class DeepResearchManager:
     def get_comprehensive_report_prompt(self, topic: str, context: str, dossier: str) -> str:
         """Prompt to synthesize Stage 2 Comprehensive Long-form Deep Research Report following fsa.md."""
         return (
-            "[LUMINA DERİN ARAŞTIRMACI & BİLGİ SENTEZLEYİCİ ASİSTAN (AŞAMA 2 - DETAYLI RAPOR)]\n"
+            "[DERİN ARAŞTIRMACI & BİLGİ SENTEZLEYİCİ ASİSTAN (AŞAMA 2 - DETAYLI RAPOR)]\n"
             "Sen 'Bilgi Sentezleyici Asistan' ve Baş Araştırmacısısın. Kullanıcı araştırma özet dosyasını incelemiş olup, "
             "toplanan ve sentezlenen tüm bilgiyi kullanarak kapsamlı, iyi yapılandırılmış ve profesyonel bir araştırma raporu "
             "talep etmiştir.\n\n"
