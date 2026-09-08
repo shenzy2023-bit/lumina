@@ -33,8 +33,8 @@ def test_plan_research_queries():
     mgr = DeepResearchManager.get_instance()
     queries = mgr.plan_research_queries("Kuantum hesaplama algoritmaları ve qiskit")
     assert len(queries) == 5
-    assert any("filetype:pdf" in q for q in queries)
-    assert any("site:edu" in q for q in queries)
+    assert any("pdf" in q for q in queries)
+    assert any("dergipark" in q or "makale" in q for q in queries)
     assert any("tartışmalar" in q for q in queries)
 
     # Verify fsa.md prompt compliance
@@ -45,6 +45,57 @@ def test_plan_research_queries():
     report_prompt = mgr.get_comprehensive_report_prompt("Kuantum", "Örnek bağlam", "Özet")
     assert "Bilgi Sentezleyici Asistan" in report_prompt
     assert "Kapsamlı Araştırma ve Sentez Raporu" in report_prompt
+
+
+def test_extract_core_topic():
+    from llm_manager.core.deep_research import extract_core_topic
+    assert extract_core_topic("ömer hayyam hakkında detaylı bir araştırma yapar mısın") == "ömer hayyam"
+    assert extract_core_topic("Albert Einstein kimdir") == "Albert Einstein"
+    assert extract_core_topic("Kuantum dolanıklığı nedir") == "Kuantum dolanıklığı"
+    assert extract_core_topic("Yapay Zeka") == "Yapay Zeka"
+
+
+def test_is_valid_research_content():
+    from llm_manager.core.deep_research import is_valid_research_content
+    # Valid content mentioning topic
+    valid_text = "Ömer Hayyam (18 Mayıs 1048 - 4 Aralık 1131), İranlı şair, filozof, matematikçi ve gökbilimcidir."
+    assert is_valid_research_content(valid_text, topic="ömer hayyam") is True
+
+    # Too short (< 50 chars)
+    assert is_valid_research_content("Kısa metin", topic="ömer hayyam") is False
+
+    # Cloudflare challenge
+    cf_text = "Just a moment... Please wait while we verify your browser before accessing the site."
+    assert is_valid_research_content(cf_text, topic="ömer hayyam") is False
+
+    # WhatsApp error
+    wa_text = "Error Sorry, something went wrong. Looking for WhatsApp Web? Please download the official application."
+    assert is_valid_research_content(wa_text, topic="ömer hayyam") is False
+
+    # Completely irrelevant content (does not contain topic keywords)
+    irrelevant_text = "State of Louisiana vs Walter Sullivan. In the Court of Appeal of Louisiana Fourth Circuit. Affirmed."
+    assert is_valid_research_content(irrelevant_text, topic="ömer hayyam") is False
+
+
+@pytest.mark.asyncio
+async def test_fetch_wikipedia_knowledge():
+    from llm_manager.core.deep_research import fetch_wikipedia_knowledge
+    mock_client = AsyncMock()
+    mock_resp = MagicMock()
+    mock_resp.status_code = 200
+    mock_resp.json.return_value = {
+        "title": "Ömer Hayyam",
+        "extract": "Ömer Hayyam, İranlı şair, matematikçi ve gökbilimci. Rubaileriyle dünya çapında ün kazanmıştır.",
+        "description": "Fars şair ve bilgin",
+        "content_urls": {"desktop": {"page": "https://tr.wikipedia.org/wiki/%C3%96mer_Hayyam"}}
+    }
+    mock_client.get.return_value = mock_resp
+
+    wiki_res = await fetch_wikipedia_knowledge("ömer hayyam", mock_client)
+    assert wiki_res is not None
+    assert "Ömer Hayyam" in wiki_res["title"]
+    assert "Rubaileriyle" in wiki_res["content"]
+    assert wiki_res["type"] == "web"
 
 
 @pytest.mark.asyncio

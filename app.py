@@ -440,33 +440,34 @@ async def _handle_deep_research_context(
 
     topic = topic.strip()
     deep_mgr = DeepResearchManager.get_instance()
+    clean_topic = deep_mgr.extract_core_topic(topic) or topic
 
     if status_callback:
-        await status_callback("🔍 [1/5] Araştırma konusu analiz ediliyor ve çok açılı arama stratejisi planlanıyor...")
+        await status_callback(f"🔍 [1/5] Araştırma konusu analiz ediliyor: '{clean_topic}'...")
 
-    queries = deep_mgr.plan_research_queries(topic)
+    queries = deep_mgr.plan_research_queries(clean_topic)
 
     if status_callback:
-        await status_callback("🌐 [2/5] Web kaynakları, akademik dizinler ve resmi raporlar taranıyor...")
+        await status_callback("🌐 [2/5] Web kaynakları, akademik dizinler ve ansiklopedik veriler taranıyor...")
 
     search_targets = await deep_mgr.search_all_angles(queries)
 
     if status_callback:
-        await status_callback("📄 [3/5] Tespit edilen PDF dökümanları ve analiz raporları indiriliyor ve okunuyor...")
+        await status_callback("📄 [3/5] Tespit edilen kaynaklar ve PDF dökümanları incelenip filtreleniyor...")
 
-    extracted = await deep_mgr.crawl_and_extract(search_targets, status_callback=status_callback)
+    extracted = await deep_mgr.crawl_and_extract(search_targets, topic=clean_topic, status_callback=status_callback)
     web_sources = extracted.get("web", [])
     pdf_sources = extracted.get("pdf", [])
 
     if status_callback:
-        await status_callback("📊 [4/5] Taranan PDF ve web bulguları sentezlenip çapraz doğrulanıyor...")
+        await status_callback("📊 [4/5] Taranan bulgular ve akademik kaynaklar çapraz doğrulanıyor...")
 
     research_context = deep_mgr.build_research_context(web_sources, pdf_sources)
 
     if status_callback:
-        await status_callback("📝 [5/5] Bilgi Sentezleyici Asistan Anlık Özet ve Yönetici Dosyası sentezleniyor...")
+        await status_callback("📝 [5/5] Bilgi Sentezleyici Asistan Anlık Özet ve Yönetici Dosyası hazırlanıyor...")
 
-    dossier_system_prompt = deep_mgr.get_executive_dossier_prompt(topic, research_context)
+    dossier_system_prompt = deep_mgr.get_executive_dossier_prompt(clean_topic, research_context)
     dict_messages.insert(0, {"role": "system", "content": dossier_system_prompt})
 
     clean_web_sources = [
@@ -484,7 +485,7 @@ async def _handle_deep_research_context(
     ]
 
     research_dossier = {
-        "topic": topic,
+        "topic": clean_topic,
         "sources": clean_web_sources,
         "pdfSources": clean_pdf_sources,
         "context": research_context[:10000],
