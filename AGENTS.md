@@ -13,6 +13,8 @@ Welcome to **Lumina**. This document serves as the single source of truth for AI
 - **Frontend:** Next.js 15 (App Router, Turbopack-ready), React 18, TypeScript 5, Tailwind CSS, Zustand, Framer Motion, Radix UI, Nuqs, Lucide Icons, Sonner.
 - **Data Persistence:** Supabase (PostgreSQL with Row Level Security), Qdrant (Vector Store for RAG & Mem0).
 - **Deployment:** Vercel (Production serverless for both Next.js frontend and FastAPI serverless function via `api/index.py`), Docker / Nginx / Caddy for containerized self-hosting.
+  - **Live Frontend:** `https://luminacloud-ai.vercel.app` (aliases: `lumina-cloud-ai.vercel.app`, `luminacloud-app.vercel.app`, `lumina-ashen-gamma.vercel.app`)
+  - **Live Backend:** `https://luminabackend-xi.vercel.app`
 
 ---
 
