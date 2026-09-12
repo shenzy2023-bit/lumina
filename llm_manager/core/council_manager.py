@@ -36,66 +36,56 @@ class CouncilManager:
         council_responses = {}
         full_context_for_judge = ""
         
-        # 1. Konsey Üyelerinden Görüş Al
-        for member in council_members:
-            model_name = member.get("model", "")
-            role_name = member.get("role_name", "")
-            role_prompt = member.get("role_prompt", "")
-            display_name = f"{role_name} - {model_name}" if role_name else model_name
-            
-            tag_start = f'<council_member name="{display_name}">\n'
-            full_context_for_judge += tag_start
-            yield f"data: {json.dumps({'chunk': tag_start, 'done': False})}\n\n"
-            await asyncio.sleep(0.05)
-            
+        # 1. Konsey Üyelerinden Paralel Görüş Al
+        async def evaluate_member(member_dict):
+            m_name = member_dict.get("model", "")
+            r_name = member_dict.get("role_name", "")
+            r_prompt = member_dict.get("role_prompt", "")
+            d_name = f"{r_name} - {m_name}" if r_name else m_name
+
             import copy
             member_messages = copy.deepcopy(messages)
-            if role_prompt:
+            if r_prompt:
                 sys_msgs = [m for m in member_messages if m.get("role") == "system"]
                 if sys_msgs:
-                    sys_msgs[0]["content"] += f"\n\n[GÖREV VE ROL]: {role_prompt}"
+                    sys_msgs[0]["content"] += f"\n\n[GÖREV VE ROL]: {r_prompt}"
                 else:
-                    member_messages.insert(0, {"role": "system", "content": f"[GÖREV VE ROL]: {role_prompt}"})
-            
+                    member_messages.insert(0, {"role": "system", "content": f"[GÖREV VE ROL]: {r_prompt}"})
+
             try:
-                engine = router.get_engine(model_name)
-                has_stream = hasattr(engine, "stream_generate")
-                
-                full_member_response = ""
-                if has_stream:
-                    async for chunk in engine.stream_generate(member_messages, max_new_tokens=max_tokens, temperature=temperature):
-                        full_member_response += chunk
-                        yield f"data: {json.dumps({'chunk': chunk, 'done': False})}\n\n"
-                        await asyncio.sleep(0)
+                engine = router.get_engine(m_name)
+                if hasattr(engine, "stream_generate"):
+                    resp_chunks = []
+                    async for ch in engine.stream_generate(member_messages, max_new_tokens=max_tokens, temperature=temperature):
+                        resp_chunks.append(ch)
+                    return m_name, d_name, "".join(resp_chunks)
                 else:
                     loop = asyncio.get_running_loop()
-                    full_member_response = await loop.run_in_executor(
+                    resp = await loop.run_in_executor(
                         None,
-                        lambda m=model_name, msgs=member_messages: router.generate(
+                        lambda m=m_name, msgs=member_messages: router.generate(
                             messages=msgs,
                             model_name=m,
                             max_new_tokens=max_tokens,
                             temperature=temperature
                         )
                     )
-                    words = full_member_response.split(" ")
-                    for i in range(0, len(words), 3):
-                        chunk = " ".join(words[i:i+3]) + " "
-                        yield f"data: {json.dumps({'chunk': chunk, 'done': False})}\n\n"
-                        await asyncio.sleep(0.01)
-                
-                council_responses[model_name] = full_member_response
-                tag_end = "\n</council_member>\n"
-                full_context_for_judge += full_member_response + tag_end
-                yield f"data: {json.dumps({'chunk': tag_end, 'done': False})}\n\n"
-                
-            except Exception as e:
-                logger.error(f"Konsey üyesi '{model_name}' hatası: {e}")
-                err_msg = f"*(Bu üye yanıt veremedi: {str(e)})*"
-                council_responses[model_name] = err_msg
-                tag_end = "\n</council_member>\n"
-                full_context_for_judge += err_msg + tag_end
-                yield f"data: {json.dumps({'chunk': f'{err_msg}{tag_end}', 'done': False})}\n\n"
+                    return m_name, d_name, resp
+            except Exception as exc:
+                logger.error(f"Konsey üyesi '{m_name}' hatası: {exc}")
+                return m_name, d_name, f"*(Bu üye yanıt veremedi: {str(exc)})*"
+
+        # Start all members concurrently
+        tasks = [asyncio.create_task(evaluate_member(member)) for member in council_members]
+        for task in asyncio.as_completed(tasks):
+            m_name, d_name, member_resp = await task
+            council_responses[m_name] = member_resp
+            tag_start = f'<council_member name="{d_name}">\n'
+            tag_end = "\n</council_member>\n"
+            member_block = f"{tag_start}{member_resp}{tag_end}"
+            full_context_for_judge += member_block
+            yield f"data: {json.dumps({'chunk': member_block, 'done': False})}\n\n"
+            await asyncio.sleep(0.02)
 
         # 2. Yargıç (Judge) Modeli Hazırla
         judge_tag_start = f'<council_judge name="{judge_model}">\n'

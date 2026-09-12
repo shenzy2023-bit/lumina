@@ -2,13 +2,10 @@
 import { useCallback, useRef } from 'react'
 import useChatActions from '@/hooks/useChatActions'
 import { useStore } from '../store'
-import { type ChatMessage } from '@/types/os'
 import { useQueryState } from 'nuqs'
 import { COUNCIL_ROLES } from '@/lib/councilRoles'
 import { useAuth } from '@/hooks/useAuth'
 import { supabase } from '@/lib/supabase'
-
-const BACKEND = ''  // Same origin via Next.js proxy
 
 const useAIChatStreamHandler = () => {
   const { user } = useAuth()
@@ -373,7 +370,7 @@ const useAIChatStreamHandler = () => {
       isFastMode, isWebSearch, isImageMode, isHumanizer, isPromptEnhancer,
       isGrammarChecker, isReasoning, isCompareMode,
       isMem0, isRag, isAgentMode, isDeepResearch, temperature, persona,
-      isCouncilMode, councilMembers, judgeModel
+      isCouncilMode, councilMembers, judgeModel, user?.id
     ]
   )
 

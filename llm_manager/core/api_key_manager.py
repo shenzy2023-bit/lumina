@@ -83,18 +83,39 @@ class ApiKeyManager:
     @contextmanager
     def checkout_key(self, provider: str):
         """
-        Context manager to safely checkout a key and return it when done.
+        Context manager to safely checkout a key atomically and return it when done.
         Usage:
             with ApiKeyManager.get_instance().checkout_key("gemini") as key:
                 if not key: raise Exception("No keys")
                 # do api request...
         """
-        key = self.get_available_key(provider)
-        if key:
-            self.mark_key_in_use(provider, key, True)
-        
+        key = None
+        with self.pool_lock:
+            if provider in self.pools and self.pools[provider]:
+                current_time = time.time()
+                for key_obj in self.pools[provider]:
+                    if not key_obj["in_use"] and current_time >= key_obj["cooldown_until"]:
+                        key = key_obj["key"]
+                        key_obj["in_use"] = True
+                        break
+
+                if not key:
+                    import random
+                    logger.warning(
+                        "Uyarı: %s için tüm anahtarlar meşgul veya kotası dolmuş. Rastgele bir anahtar deneniyor.",
+                        provider,
+                    )
+                    chosen_obj = random.choice(self.pools[provider])
+                    key = chosen_obj["key"]
+                    chosen_obj["in_use"] = True
+
         try:
             yield key
         finally:
             if key:
-                self.mark_key_in_use(provider, key, False)
+                with self.pool_lock:
+                    if provider in self.pools:
+                        for key_obj in self.pools[provider]:
+                            if key_obj["key"] == key:
+                                key_obj["in_use"] = False
+                                break

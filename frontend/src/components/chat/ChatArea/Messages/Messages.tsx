@@ -59,7 +59,7 @@ const References: FC<ReferenceProps> = ({ references }) => (
   </div>
 )
 
-const AgentMessageWrapper = ({ message, isLastMessage, runIndex }: MessageWrapperProps & { runIndex?: number }) => {
+const AgentMessageWrapper = ({ message, runIndex }: MessageWrapperProps & { runIndex?: number }) => {
   return (
     <div className="flex flex-col gap-y-9">
       {message.extra_data?.reasoning_steps &&

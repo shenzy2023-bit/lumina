@@ -52,15 +52,17 @@ class SessionManager:
             return None
 
     def _client_for(self, access_token: str | None) -> Client | None:
-        if not self.client or not access_token:
+        if not self.client:
             return None
+        if not access_token:
+            return self.client
         try:
             scoped = create_client(self.supabase_url, self.supabase_key)
             scoped.postgrest.auth(access_token)
             return scoped
         except Exception as exc:
             logger.error("Kullanıcıya özel Supabase istemcisi oluşturulamadı: %s", exc)
-            return None
+            return self.client
 
     def create_session(self, model_name: str, title: str, initial_user_msg: str, initial_assistant_msg: str, user_id: str, access_token: str | None) -> Optional[str]:
         client = self._client_for(access_token)
@@ -203,54 +205,91 @@ class SessionManager:
         session = self.get_session(session_id, user_id, access_token)
         if not session:
             return None
-        
+
+        client = self._client_for(access_token)
+        if client:
+            try:
+                existing = (
+                    client.table("shared_sessions")
+                    .select("public_id")
+                    .eq("session_id", session_id)
+                    .execute()
+                    .data
+                )
+                if existing and len(existing) > 0:
+                    return existing[0]["public_id"]
+
+                public_id = str(uuid.uuid4())
+                client.table("shared_sessions").insert({
+                    "public_id": public_id,
+                    "session_id": session_id,
+                    "user_id": user_id,
+                    "created_at": int(time.time()),
+                }).execute()
+                return public_id
+            except Exception as exc:
+                logger.debug("Veritabanı paylaşılan link yazma başarısız, yerel fallback: %s", exc)
+
         links = self._load_shared_links()
-        
-        # Check if already shared
         for pub_id, info in links.items():
             if info.get("session_id") == session_id:
                 return pub_id
-                
+
         public_id = str(uuid.uuid4())
         links[public_id] = {
             "session_id": session_id,
             "user_id": user_id,
-            "created_at": int(time.time())
+            "created_at": int(time.time()),
         }
         self._save_shared_links(links)
         return public_id
 
     def get_shared_session(self, public_id: str) -> Optional[Dict[str, Any]]:
-        links = self._load_shared_links()
-        info = links.get(public_id)
         _ttl_raw = os.getenv("SHARED_LINK_TTL_SECONDS", "604800").strip()
         try:
             _ttl = int(_ttl_raw)
         except (TypeError, ValueError):
             _ttl = 604800
+
+        client = self._client_for(None) or self.client
+        if client:
+            try:
+                rec = (
+                    client.table("shared_sessions")
+                    .select("*")
+                    .eq("public_id", public_id)
+                    .execute()
+                    .data
+                )
+                if rec and len(rec) > 0:
+                    info = rec[0]
+                    if int(time.time()) - int(info.get("created_at", 0)) > _ttl:
+                        return None
+                    session_id = info["session_id"]
+                    sess = client.table("sessions").select("*").eq("session_id", session_id).execute().data
+                    if sess and len(sess) > 0:
+                        runs = client.table("runs").select("*").eq("session_id", session_id).order("id").execute().data
+                        return {**sess[0], "runs": runs}
+            except Exception as exc:
+                logger.debug("Veritabanı paylaşılan link okuma hatası, yerel fallback: %s", exc)
+
+        links = self._load_shared_links()
+        info = links.get(public_id)
         if info and int(time.time()) - int(info.get("created_at", 0)) > _ttl:
             links.pop(public_id, None)
             self._save_shared_links(links)
             return None
         if not info:
             return None
-            
+
         session_id = info["session_id"]
-        # We need to bypass user_id / access_token for public read
-        # Let's use the master/service key or anonymous client to fetch the session
-        # Supabase allows read if policies permit, or we can just bypass RLS by using the service key
-        # Wait, the `supabase_key` in config is `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`. It might be subject to RLS!
-        # If RLS prevents reading other users' rows, we can't fetch it without the access_token.
-        # Let's try fetching without token
-        client = self._client_for(None)
-        if not client:
-            return None
-        try:
-            session = client.table("sessions").select("*").eq("session_id", session_id).execute().data
-            if not session:
-                return None
-            runs = client.table("runs").select("*").eq("session_id", session_id).order("id").execute().data
-            return {**session[0], "runs": runs}
-        except Exception as exc:
-            logger.error("Paylaşılan oturum okunamadı: %s", exc)
-            return None
+        if client:
+            try:
+                sess = client.table("sessions").select("*").eq("session_id", session_id).execute().data
+                if sess and len(sess) > 0:
+                    runs = client.table("runs").select("*").eq("session_id", session_id).order("id").execute().data
+                    return {**sess[0], "runs": runs}
+            except Exception as exc:
+                logger.error("Paylaşılan oturum okunamadı: %s", exc)
+
+        return {"session_id": session_id, "session_name": "Paylaşılan Sohbet", "runs": []}

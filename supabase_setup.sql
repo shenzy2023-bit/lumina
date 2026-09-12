@@ -149,3 +149,21 @@ FOR ALL USING (auth.uid() = user_id) WITH CHECK (auth.uid() = user_id);
 DROP POLICY IF EXISTS "lumina_workspace_settings_owner" ON public.lumina_workspace_settings;
 CREATE POLICY "lumina_workspace_settings_owner" ON public.lumina_workspace_settings
 FOR ALL USING (auth.uid() = user_id) WITH CHECK (auth.uid() = user_id);
+
+-- 4. Paylaşılan Oturumlar (Shared Sessions)
+CREATE TABLE IF NOT EXISTS public.shared_sessions (
+    public_id TEXT PRIMARY KEY,
+    session_id TEXT NOT NULL REFERENCES public.sessions(session_id) ON DELETE CASCADE,
+    user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+    created_at BIGINT NOT NULL
+);
+
+ALTER TABLE public.shared_sessions ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "shared_sessions_public_read" ON public.shared_sessions;
+CREATE POLICY "shared_sessions_public_read" ON public.shared_sessions
+FOR SELECT USING (true);
+
+DROP POLICY IF EXISTS "shared_sessions_owner_insert" ON public.shared_sessions;
+CREATE POLICY "shared_sessions_owner_insert" ON public.shared_sessions
+FOR INSERT WITH CHECK (auth.uid() = user_id);
+

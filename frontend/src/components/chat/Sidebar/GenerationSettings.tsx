@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { useStore } from '@/store'
 import Icon from '@/components/ui/icon'
 import {
@@ -33,7 +33,7 @@ export default function GenerationSettings() {
   const [newPrompt, setNewPrompt] = useState('')
   const [newColor, setNewColor] = useState('#8b5cf6')
 
-  const fetchPersonas = async () => {
+  const fetchPersonas = useCallback(async () => {
     try {
       const res = await fetch('/api/personas')
       if (res.ok) {
@@ -43,13 +43,13 @@ export default function GenerationSettings() {
     } catch (e) {
       console.error('Personalar alınamadı:', e)
     }
-  }
+  }, [setPersonas])
 
   useEffect(() => {
     if (open) {
       void fetchPersonas()
     }
-  }, [open])
+  }, [open, fetchPersonas])
 
   const handleCreate = async () => {
     if (!newName.trim() || !newPrompt.trim()) {

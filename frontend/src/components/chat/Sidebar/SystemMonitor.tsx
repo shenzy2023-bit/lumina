@@ -1,7 +1,6 @@
 'use client'
 import { useEffect, useState, useCallback } from 'react'
 import { Cpu, MemoryStick, Monitor, Zap, RefreshCw } from 'lucide-react'
-import { Button } from '@/components/ui/button'
 
 interface Stats {
   cpu: { percent: number; cores_physical: number; cores_logical: number; freq_mhz: number | null }

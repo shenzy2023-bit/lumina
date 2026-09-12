@@ -43,8 +43,6 @@ export default function PluginsDialog() {
     isPromptEnhancer, setIsPromptEnhancer,
     isGrammarChecker, setIsGrammarChecker,
     isReasoning, setIsReasoning,
-    isMem0, setIsMem0,
-    isRag, setIsRag,
     isCouncilMode, setIsCouncilMode,
     councilMembers, setCouncilMembers,
     judgeModel, setJudgeModel,

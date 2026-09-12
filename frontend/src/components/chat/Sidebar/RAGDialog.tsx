@@ -1,5 +1,5 @@
 'use client'
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useCallback } from 'react'
 import {
   Dialog,
   DialogContent,
@@ -30,15 +30,15 @@ export default function RAGDialog() {
   const { user } = useAuth()
   const userId = user?.id || 'default_user'
 
-  const getHeaders = () => {
+  const getHeaders = useCallback(() => {
     const headers: Record<string, string> = {
       'X-Workspace-ID': activeWorkspace || 'default'
     }
     if (authToken) headers['Authorization'] = `Bearer ${authToken}`
     return headers
-  }
+  }, [activeWorkspace, authToken])
 
-  const fetchDocs = async () => {
+  const fetchDocs = useCallback(async () => {
     try {
       const res = await fetch(`/api/rag/documents?user_id=${encodeURIComponent(userId)}`, {
         headers: getHeaders()
@@ -48,11 +48,11 @@ export default function RAGDialog() {
     } catch {
       // Silently ignore
     }
-  }
+  }, [userId, getHeaders])
 
   useEffect(() => {
     if (open) fetchDocs()
-  }, [open, userId, activeWorkspace])
+  }, [open, fetchDocs])
 
   const handleUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
@@ -102,7 +102,7 @@ export default function RAGDialog() {
       if (!res.ok) throw new Error('Silme başarısız')
       toast.success(`"${filename}" silindi.`)
       setDocs(prev => prev.filter(d => d.doc_id !== docId))
-    } catch (err) {
+    } catch {
       toast.error('Silme hatası')
     }
   }
