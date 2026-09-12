@@ -192,92 +192,148 @@ const ChatInput = () => {
     }
   }
 
+  const processDocFile = (file: File) => {
+    const validExtensions = [
+      '.txt',
+      '.md',
+      '.json',
+      '.js',
+      '.ts',
+      '.tsx',
+      '.jsx',
+      '.html',
+      '.css',
+      '.py',
+      '.csv',
+      '.xml',
+      '.pdf',
+      '.xlsx'
+    ]
+    const isPdf =
+      file.type === 'application/pdf' ||
+      file.name.toLowerCase().endsWith('.pdf')
+    const isValidType =
+      file.type.startsWith('text/') ||
+      file.type.includes('json') ||
+      file.type.includes('xml') ||
+      isPdf ||
+      file.type.includes('spreadsheet') ||
+      file.type.includes('excel')
+    const hasValidExt = validExtensions.some((ext) =>
+      file.name.toLowerCase().endsWith(ext)
+    )
+
+    if (!isValidType && !hasValidExt) {
+      toast.error(`${file.name}: Desteklenmeyen dosya türü.`)
+      return
+    }
+
+    const maxFileSize = isPdf ? 20 * 1024 * 1024 : 2 * 1024 * 1024
+    if (file.size > maxFileSize) {
+      toast.error(
+        isPdf
+          ? `${file.name}: PDF boyutu çok büyük (Maks 20MB).`
+          : `${file.name}: Dosya çok büyük (Maks 2MB).`
+      )
+      return
+    }
+
+    // 1. PDF döküman analizi (Sunucu tarafı güvenli ayrıştırma)
+    if (isPdf) {
+      const formData = new FormData()
+      formData.append('file', file)
+      toast.promise(
+        fetch('/api/analyze/pdf', {
+          method: 'POST',
+          body: formData
+        })
+          .then(async (res) => {
+            if (!res.ok) {
+              const errData = await res.json().catch(() => ({}))
+              throw new Error(errData.detail || 'PDF analizi başarısız')
+            }
+            return res.json()
+          })
+          .then((data) => {
+            const content = `[PDF Dökümanı: ${file.name} - ${data.pages || 1} Sayfa]\n---\n${data.text}`
+            setAttachedFiles((prev) => [...prev, { name: file.name, content }])
+          }),
+        {
+          loading: `${file.name} taranıyor ve metne dönüştürülüyor...`,
+          success: `${file.name} dökümanı eklendi.`,
+          error: (err) =>
+            `${file.name}: ${err instanceof Error ? err.message : 'PDF okunamadı.'}`
+        }
+      )
+      return
+    }
+
+    // 2. Tablo / Spreadsheet analizi
+    if (
+      file.name.toLowerCase().endsWith('.xlsx') ||
+      file.name.toLowerCase().endsWith('.csv')
+    ) {
+      const formData = new FormData()
+      formData.append('file', file)
+      toast.promise(
+        fetch('/api/analyze/spreadsheet', {
+          method: 'POST',
+          body: formData
+        })
+          .then((res) => {
+            if (!res.ok) throw new Error('Analiz başarısız')
+            return res.json()
+          })
+          .then((data) => {
+            const content = `Tablo Analizi: \n\`\`\`json\n${JSON.stringify(data.summary, null, 2)}\n\`\`\``
+            setAttachedFiles((prev) => [
+              ...prev,
+              { name: file.name, content }
+            ])
+          }),
+        {
+          loading: `${file.name} analiz ediliyor...`,
+          success: `${file.name} analizi tamamlandı.`,
+          error: `${file.name} analizi başarısız oldu.`
+        }
+      )
+      return
+    }
+
+    // 3. Normal metin / kod dosyaları
+    const reader = new FileReader()
+    reader.onload = (event) => {
+      const content = event.target?.result as string
+      setAttachedFiles((prev) => [...prev, { name: file.name, content }])
+      toast.success(`${file.name} eklendi.`)
+    }
+    reader.onerror = () => toast.error(`${file.name}: Dosya okunamadı.`)
+    reader.readAsText(file)
+  }
+
+  const processImageFile = (file: File) => {
+    if (!file.type.startsWith('image/')) {
+      toast.error(`${file.name} geçerli bir resim değil.`)
+      return
+    }
+    if (file.size > 20 * 1024 * 1024) {
+      toast.error(`${file.name} boyutu çok büyük (Maks 20MB).`)
+      return
+    }
+
+    const reader = new FileReader()
+    reader.onload = (event) => {
+      const dataUrl = event.target?.result as string
+      setAttachedImages((prev) => [...prev, { name: file.name, dataUrl }])
+    }
+    reader.onerror = () => toast.error(`${file.name}: Resim okunamadı.`)
+    reader.readAsDataURL(file)
+  }
+
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     if (file) {
-      const validExtensions = [
-        '.txt',
-        '.md',
-        '.json',
-        '.js',
-        '.ts',
-        '.tsx',
-        '.jsx',
-        '.html',
-        '.css',
-        '.py',
-        '.csv',
-        '.xml',
-        '.pdf',
-        '.xlsx'
-      ]
-      const isValidType =
-        file.type.startsWith('text/') ||
-        file.type.includes('json') ||
-        file.type.includes('xml') ||
-        file.type === 'application/pdf' ||
-        file.type.includes('spreadsheet') ||
-        file.type.includes('excel')
-      const hasValidExt = validExtensions.some((ext) =>
-        file.name.toLowerCase().endsWith(ext)
-      )
-
-      if (!isValidType && !hasValidExt) {
-        toast.error('Desteklenmeyen dosya türü.')
-        e.target.value = ''
-        return
-      }
-      if (file.size > 2 * 1024 * 1024) {
-        toast.error('Dosya çok büyük (Maks 2MB).')
-        e.target.value = ''
-        return
-      }
-
-      if (
-        file.name.toLowerCase().endsWith('.xlsx') ||
-        file.name.toLowerCase().endsWith('.csv')
-      ) {
-        const formData = new FormData()
-        formData.append('file', file)
-        toast.promise(
-          fetch('/api/analyze/spreadsheet', {
-            method: 'POST',
-            body: formData
-          })
-            .then((res) => {
-              if (!res.ok) throw new Error('Analiz başarısız')
-              return res.json()
-            })
-            .then((data) => {
-              const content = `Tablo Analizi: \n\`\`\`json\n${JSON.stringify(data.summary, null, 2)}\n\`\`\``
-              setAttachedFiles((prev) => [
-                ...prev,
-                { name: file.name, content }
-              ])
-            }),
-          {
-            loading: `${file.name} analiz ediliyor...`,
-            success: `${file.name} analizi tamamlandı.`,
-            error: `${file.name} analizi başarısız oldu.`
-          }
-        )
-        e.target.value = ''
-        return
-      }
-
-      const reader = new FileReader()
-      reader.onload = (event) => {
-        const content = event.target?.result as string
-        setAttachedFiles((prev) => [...prev, { name: file.name, content }])
-        toast.success(`${file.name} eklendi.`)
-      }
-      reader.onerror = () => toast.error('Dosya okunamadı.')
-
-      if (file.type === 'application/pdf' || file.name.endsWith('.pdf')) {
-        reader.readAsDataURL(file)
-      } else {
-        reader.readAsText(file)
-      }
+      processDocFile(file)
     }
     e.target.value = ''
   }
@@ -291,22 +347,7 @@ const ChatInput = () => {
     if (!files || files.length === 0) return
 
     Array.from(files).forEach((file) => {
-      if (!file.type.startsWith('image/')) {
-        toast.error(`${file.name} geçerli bir resim değil.`)
-        return
-      }
-      if (file.size > 5 * 1024 * 1024) {
-        toast.error(`${file.name} boyutu çok büyük (Maks 5MB).`)
-        return
-      }
-
-      const reader = new FileReader()
-      reader.onload = (event) => {
-        const dataUrl = event.target?.result as string
-        setAttachedImages((prev) => [...prev, { name: file.name, dataUrl }])
-      }
-      reader.onerror = () => toast.error('Resim okunamadı.')
-      reader.readAsDataURL(file)
+      processImageFile(file)
     })
     e.target.value = ''
   }
@@ -362,97 +403,11 @@ const ChatInput = () => {
   }
 
   const handleTextFile = (file: File) => {
-    const validExtensions = [
-      '.txt',
-      '.md',
-      '.json',
-      '.js',
-      '.ts',
-      '.tsx',
-      '.jsx',
-      '.html',
-      '.css',
-      '.py',
-      '.csv',
-      '.xml',
-      '.pdf',
-      '.xlsx'
-    ]
-    const isValidType =
-      file.type.startsWith('text/') ||
-      file.type.includes('json') ||
-      file.type.includes('xml') ||
-      file.type === 'application/pdf' ||
-      file.type.includes('spreadsheet') ||
-      file.type.includes('excel')
-    const hasValidExt = validExtensions.some((ext) =>
-      file.name.toLowerCase().endsWith(ext)
-    )
-
-    if (!isValidType && !hasValidExt) {
-      toast.error(`${file.name}: Desteklenmeyen dosya türü.`)
-      return
-    }
-    if (file.size > 2 * 1024 * 1024) {
-      toast.error(`${file.name}: Dosya çok büyük (Maks 2MB).`)
-      return
-    }
-
-    if (
-      file.name.toLowerCase().endsWith('.xlsx') ||
-      file.name.toLowerCase().endsWith('.csv')
-    ) {
-      const formData = new FormData()
-      formData.append('file', file)
-      toast.promise(
-        fetch('/api/analyze/spreadsheet', {
-          method: 'POST',
-          body: formData
-        })
-          .then((res) => {
-            if (!res.ok) throw new Error('Analiz başarısız')
-            return res.json()
-          })
-          .then((data) => {
-            const content = `Tablo Analizi: \n\`\`\`json\n${JSON.stringify(data.summary, null, 2)}\n\`\`\``
-            setAttachedFiles((prev) => [...prev, { name: file.name, content }])
-          }),
-        {
-          loading: `${file.name} analiz ediliyor...`,
-          success: `${file.name} analizi tamamlandı.`,
-          error: `${file.name} analizi başarısız oldu.`
-        }
-      )
-      return
-    }
-
-    const reader = new FileReader()
-    reader.onload = (event) => {
-      const content = event.target?.result as string
-      setAttachedFiles((prev) => [...prev, { name: file.name, content }])
-      toast.success(`${file.name} eklendi.`)
-    }
-    reader.onerror = () => toast.error(`${file.name}: Dosya okunamadı.`)
-
-    if (file.type === 'application/pdf' || file.name.endsWith('.pdf')) {
-      reader.readAsDataURL(file)
-    } else {
-      reader.readAsText(file)
-    }
+    processDocFile(file)
   }
 
   const handleImageFile = (file: File) => {
-    if (file.size > 5 * 1024 * 1024) {
-      toast.error(`${file.name} boyutu çok büyük (Maks 5MB).`)
-      return
-    }
-    const reader = new FileReader()
-    reader.onload = (event) => {
-      const dataUrl = event.target?.result as string
-      setAttachedImages((prev) => [...prev, { name: file.name, dataUrl }])
-    }
-    reader.onerror = () => toast.error(`${file.name}: Resim okunamadı.`)
-    reader.readAsDataURL(file)
+    processImageFile(file)
   }
 
   return (

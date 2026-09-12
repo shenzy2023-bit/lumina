@@ -245,8 +245,13 @@ class Message(BaseModel):
     @field_validator('content')
     @classmethod
     def validate_content_length(cls, v):
-        if isinstance(v, str) and len(v) > 100000:
-            raise ValueError("Mesaj içeriği 100.000 karakteri aşamaz.")
+        if isinstance(v, str):
+            if "data:application/" in v or "data:image/" in v:
+                if len(v) > 30000000:
+                    raise ValueError("Mesaj veri eki 30MB sınırını aşamaz.")
+                return v
+            if len(v) > 100000:
+                raise ValueError("Mesaj içeriği 100.000 karakteri aşamaz.")
         return v
 
 class ChatRequest(BaseModel):
@@ -504,6 +509,45 @@ async def _handle_deep_research_context(
     }
 
 
+def _decode_inline_documents(dict_messages: list) -> None:
+    """Decode any base64 document or PDF attachments embedded in user messages into clean text."""
+    last_user_msg = next((m for m in reversed(dict_messages) if m.get("role") == "user"), None)
+    if not last_user_msg or not isinstance(last_user_msg.get("content"), str):
+        return
+
+    content = last_user_msg["content"]
+    if "data:application/" in content:
+        try:
+            def pdf_replacer(match):
+                b64_data = re.sub(r"\s+", "", match.group(1))
+                try:
+                    pdf_bytes = base64.b64decode(b64_data)
+                    reader = PdfReader(io.BytesIO(pdf_bytes))
+                    extracted_pages = []
+                    for idx, page in enumerate(reader.pages):
+                        try:
+                            txt = (page.extract_text() or "").strip()
+                        except Exception:
+                            txt = ""
+                        if txt:
+                            extracted_pages.append(f"[Sayfa {idx + 1}]\n{txt}")
+                    extracted = "\n\n".join(extracted_pages)
+                    if not extracted:
+                        extracted = "(Bu PDF dökümanı taranmış resimler içeriyor veya çıkarılabilir metin katmanı barındırmıyor.)"
+                    return f"[PDF İÇERİĞİ BAŞLANGICI]\n{extracted}\n[PDF İÇERİĞİ SONU]"
+                except Exception as ex:
+                    logger.warning("Base64 PDF çözümleme hatası: %s", ex)
+                    return f"[PDF Belgesi Okunamadı: {str(ex)}]"
+
+            last_user_msg["content"] = re.sub(
+                r'data:application/(?:pdf|x-pdf|octet-stream);base64,([A-Za-z0-9+/=\s]+)',
+                pdf_replacer,
+                content
+            )
+        except Exception as e:
+            logger.error("Döküman çözümleme hatası: %s", e)
+
+
 async def _build_context(request: ChatRequest, dict_messages: list, status_callback=None) -> dict:
     """Add URL crawl, Mem0, RAG context to last user message (mutates in-place)."""
     last_user_msg = next((m for m in reversed(dict_messages) if m["role"] == "user"), None)
@@ -628,22 +672,8 @@ async def _apply_auto_triggers(dict_messages: list, request: ChatRequest, status
             "content": "Sen bir Kıdemli Yazılım Mühendisisin. Verilen kodu performans, güvenlik ve mimari açıdan incele."
         })
 
-    # 4. PDF reader
-    if "data:application/pdf;base64," in last_user_msg["content"]:
-        try:
-            def pdf_replacer(match):
-                b64_data = match.group(1)
-                pdf_bytes = base64.b64decode(b64_data)
-                reader = PdfReader(io.BytesIO(pdf_bytes))
-                extracted = "".join(page.extract_text() + "\n" for page in reader.pages)
-                return f"[PDF İÇERİĞİ BAŞLANGICI]\n{extracted}\n[PDF İÇERİĞİ SONU]"
-            last_user_msg["content"] = re.sub(
-                r'data:application/pdf;base64,([A-Za-z0-9+/=]+)',
-                pdf_replacer,
-                last_user_msg["content"]
-            )
-        except Exception as e:
-            logger.error(f"PDF okuma hatası: {e}")
+    # 4. PDF reader & inline documents
+    _decode_inline_documents(dict_messages)
 
     # 4.5. GitHub repository & file explorer
     if isinstance(last_user_msg.get("content"), str) and "github.com/" in last_user_msg["content"].lower():
@@ -773,8 +803,8 @@ def _validate_attached_images(request: ChatRequest) -> None:
         for img in request.attached_images:
             if not img.startswith("data:image/"):
                 raise HTTPException(status_code=400, detail="Geçersiz resim formatı. Yalnızca resim dosyaları desteklenir.")
-            if len(img) > 7000000:
-                raise HTTPException(status_code=413, detail="Resim boyutu 5MB'ı aşamaz.")
+            if len(img) > 28000000:
+                raise HTTPException(status_code=413, detail="Resim boyutu 20MB'ı aşamaz.")
 
 
 async def _generate_response(request: ChatRequest, dict_messages: list) -> str:
@@ -901,6 +931,8 @@ async def chat(request: Request, payload: ChatRequest, background_tasks: Backgro
         
     last_user_content = _get_text_content(request.messages[-1].content) if request.messages else ""
 
+    _decode_inline_documents(dict_messages)
+
     deep_meta = None
     if getattr(request, "deep_research", False):
         deep_meta = await _handle_deep_research_context(request, dict_messages)
@@ -1001,6 +1033,7 @@ async def chat_stream(request: Request, payload: ChatRequest, background_tasks: 
             
         async def prepare_context():
             try:
+                _decode_inline_documents(dict_messages)
                 agent_meta = None
                 deep_meta = None
                 if getattr(request, "deep_research", False):
@@ -1725,6 +1758,50 @@ async def analyze_spreadsheet(file: UploadFile = File(...)):
         return {"summary": summary, "filename": file.filename}
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Dosya analizi başarısız: {str(e)}")
+
+
+@app.post("/api/analyze/pdf")
+async def analyze_pdf(file: UploadFile = File(...)):
+    """Extract clean structured text and metadata from an uploaded PDF document."""
+    try:
+        orig_filename = file.filename or "document.pdf"
+        if not orig_filename.lower().endswith(".pdf"):
+            raise HTTPException(status_code=400, detail="Yalnızca PDF formatındaki dosyalar desteklenmektedir.")
+
+        # Read up to 20MB
+        content = await _read_upload_limited(file, max_bytes=20 * 1024 * 1024)
+
+        try:
+            reader = PdfReader(io.BytesIO(content))
+        except Exception as read_err:
+            raise HTTPException(status_code=400, detail=f"Geçersiz veya bozuk PDF dosyası: {str(read_err)}")
+
+        total_pages = len(reader.pages)
+        extracted_pages = []
+        for idx, page in enumerate(reader.pages):
+            try:
+                page_text = (page.extract_text() or "").strip()
+            except Exception:
+                page_text = ""
+            if page_text:
+                extracted_pages.append(f"[Sayfa {idx + 1}]\n{page_text}")
+
+        full_text = "\n\n".join(extracted_pages)
+        if not full_text.strip():
+            full_text = "(Bu PDF dökümanı taranmış resimler içeriyor veya çıkarılabilir metin katmanı barındırmıyor.)"
+
+        return {
+            "status": "ok",
+            "filename": orig_filename,
+            "pages": total_pages,
+            "text": full_text,
+            "char_count": len(full_text),
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"PDF analizi başarısız: {e}")
+        raise HTTPException(status_code=500, detail=f"PDF analizi başarısız: {str(e)}")
 
 
 if __name__ == "__main__":
