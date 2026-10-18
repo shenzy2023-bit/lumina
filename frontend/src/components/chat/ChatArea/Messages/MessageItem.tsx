@@ -5,8 +5,7 @@ import type { ChatMessage } from '@/types/os'
 import Videos from './Multimedia/Videos'
 import Images from './Multimedia/Images'
 import Audios from './Multimedia/Audios'
-import { memo, useState, useEffect, useMemo } from 'react'
-import { supabase } from '@/lib/supabase'
+import { memo, useState } from 'react'
 import AgentThinkingLoader from './AgentThinkingLoader'
 import { CouncilViewer } from './CouncilViewer'
 import ChartViewer from './ChartViewer'
@@ -16,7 +15,6 @@ import { Pin, GitBranch, BookmarkPlus, Brain, ChevronDown, Archive, Trophy, Glob
 import { Button } from '@/components/ui/button'
 import DocumentExporter from './DocumentExporter'
 import { ResearchDossierViewer } from './ResearchDossierViewer'
-import AgentTimeline from './AgentTimeline'
 
 interface MessageProps {
   message: ChatMessage
@@ -179,21 +177,7 @@ const renderMessageBody = (text: string) => {
 }
 
 const AgentMessage = ({ message, runIndex }: MessageProps) => {
-  const { streamingErrorMessage, authToken } = useStore()
-  const [sessionToken, setSessionToken] = useState<string | null>(null)
-
-  useEffect(() => {
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      if (session?.access_token) setSessionToken(session.access_token)
-    })
-  }, [])
-
-  const authHeaders = useMemo<Record<string, string>>(() => {
-    const token = sessionToken || authToken
-    const headers: Record<string, string> = {}
-    if (token) headers.Authorization = `Bearer ${token}`
-    return headers
-  }, [sessionToken, authToken])
+  const { streamingErrorMessage } = useStore()
 
   let messageContent
   if (message.streamingError) {
@@ -478,7 +462,6 @@ const AgentMessage = ({ message, runIndex }: MessageProps) => {
           />
         ) : (
           <>
-            <AgentTimeline run={message.agentRun} authHeaders={authHeaders} />
             <div className="text-md rounded-lg font-geist text-secondary prose-p:my-2">
               {messageContent}
             </div>

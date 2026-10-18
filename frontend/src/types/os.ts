@@ -194,40 +194,9 @@ export interface ReasoningMessage {
   }
   created_at?: number
 }
-export interface AgentToolCall {
-  id: string
-  step: number
-  tool: string
-  args: Record<string, unknown>
-  status: 'running' | 'ok' | 'error' | 'denied' | 'approval_required' | 'duplicate' | 'expired'
-  result: string
-}
-
-export interface AgentStep {
-  idx: number
-  title: string
-  status: string
-  tool?: string
-}
-
-export interface AgentRun {
-  run_id: string
-  model: string
-  goal: string
-  status: 'running' | 'completed' | 'error' | 'cancelled'
-  steps: AgentStep[]
-  toolCalls: AgentToolCall[]
-  answer?: string
-  maxSteps?: number
-  autoApprove?: boolean
-  plan?: string[]
-  approval?: { callId: string; tool: string; args: Record<string, unknown> }
-}
-
 export interface ChatMessage {
   role: 'user' | 'agent' | 'system' | 'tool'
   content: string
-  agentRun?: AgentRun
   modelName?: string
   content2?: string
   modelName2?: string

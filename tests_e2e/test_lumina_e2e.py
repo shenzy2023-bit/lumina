@@ -89,40 +89,7 @@ def api_smoke():
     except Exception as e:
         record("frontend proxy /api/models", False, repr(e))
 
-    # Luminauto agent surface
-    for path in ("/api/agent/tools", "/api/agent/settings"):
-        try:
-            status, data = http_json(BACKEND + path)
-            record(f"backend GET {path}", status == 200, f"HTTP {status}")
-        except Exception as e:
-            record(f"backend GET {path}", False, repr(e))
 
-    try:
-        status, data = http_json(BACKEND + "/api/agent/tools")
-        tools = data.get("tools", [])
-        names = {t.get("name") for t in tools}
-        ok = status == 200 and {"calculator", "current_time", "web_search", "python_exec"} <= names
-        record("agent tool registry exposes MVP tools", ok, f"tools={sorted(names)}")
-    except Exception as e:
-        record("agent tool registry exposes MVP tools", False, repr(e))
-
-    try:
-        status, data = http_json(FRONTEND + "/api/agent/tools")
-        record("frontend proxy /api/agent/tools", status == 200, f"HTTP {status}")
-    except Exception as e:
-        record("frontend proxy /api/agent/tools", False, repr(e))
-
-    try:
-        status, data = http_json(BACKEND + "/api/agent/runs")
-        record("backend GET /api/agent/runs", status == 200 and "runs" in data, f"HTTP {status}")
-    except Exception as e:
-        record("backend GET /api/agent/runs", False, repr(e))
-
-    try:
-        status, data = http_json(BACKEND + "/api/agent/runs/nonexistent-xyz/cancel", method="POST", body={})
-        record("agent cancel endpoint", status == 200 and data.get("cancelled") is True, f"HTTP {status}")
-    except Exception as e:
-        record("agent cancel endpoint", False, repr(e))
 
 
 # ---------------------------------------------------------------------------
@@ -162,52 +129,6 @@ def chat_stream_smoke():
         f"SSE /api/chat/stream ({CHAT_MODEL})",
         done and chunks > 0 and not err,
         f"chunks={chunks} done={done} session={session_id} err={err} {elapsed}s",
-    )
-
-
-# ---------------------------------------------------------------------------
-# Luminauto autonomous agent run via Ollama (SSE v2 event contract)
-# ---------------------------------------------------------------------------
-def agent_stream_smoke():
-    payload = {
-        "model_name": CHAT_MODEL,
-        "goal": "17 * 23 kac eder? Hesap makinesi aracini kullan.",
-        "messages": [{"role": "user", "content": "17 * 23 kac eder? Hesap makinesi aracini kullan."}],
-        "max_steps": 3,
-        "auto_approve": True,
-    }
-    req = urllib.request.Request(BACKEND + "/api/agent/run/stream", data=json.dumps(payload).encode(), method="POST")
-    req.add_header("Content-Type", "application/json")
-    events, started, finished, err, run_status = [], False, False, None, None
-    t0 = time.time()
-    try:
-        with urllib.request.urlopen(req, timeout=180) as r:
-            for raw in r:
-                line = raw.decode("utf-8", "ignore").strip()
-                if not line.startswith("data:"):
-                    continue
-                try:
-                    obj = json.loads(line[5:].strip())
-                except Exception:
-                    continue
-                etype = obj.get("type")
-                if etype:
-                    events.append(etype)
-                if etype == "run_started":
-                    started = True
-                if etype == "error":
-                    err = obj.get("message")
-                if etype == "run_finished":
-                    finished = True
-                    run_status = obj.get("status")
-    except Exception as e:
-        err = repr(e)
-    elapsed = round(time.time() - t0, 1)
-    saw_tool = any(e in ("tool_call_started", "tool_call_finished") for e in events)
-    record(
-        f"SSE /api/agent/run/stream ({CHAT_MODEL})",
-        started and finished and bool(run_status) and not err,
-        f"events={sorted(set(events))} status={run_status} tool={saw_tool} err={err} {elapsed}s",
     )
 
 
@@ -322,7 +243,6 @@ def ui_tests(pw):
 def main():
     api_smoke()
     chat_stream_smoke()
-    agent_stream_smoke()
     with sync_playwright() as pw:
         ui_tests(pw)
 
