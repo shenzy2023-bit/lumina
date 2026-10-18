@@ -26,13 +26,18 @@ import {
   GitBranch,
   Network,
   Sigma,
-  FileDown
+  FileDown,
+  History
 } from 'lucide-react'
 import { COUNCIL_ROLES } from '@/lib/councilRoles'
+import AgentRunsPanel from '@/components/chat/ChatArea/Messages/AgentRunsPanel'
+import { supabase } from '@/lib/supabase'
 
 
 export default function PluginsDialog() {
   const [open, setOpen] = useState(false)
+  const [showRuns, setShowRuns] = useState(false)
+  const [authHeaders, setAuthHeaders] = useState<Record<string, string>>({})
   
   const { 
     isFastMode, setIsFastMode,
@@ -51,6 +56,7 @@ export default function PluginsDialog() {
   } = useStore()
 
   return (
+    <>
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
         <div className="flex w-full cursor-pointer items-center justify-between rounded-xl border border-primary/15 bg-accent p-3 uppercase hover:bg-accent/80 transition-colors">
@@ -114,9 +120,29 @@ export default function PluginsDialog() {
                 <span className="flex items-center gap-2 text-sm font-medium text-primary"><Bot size={16} /> Luminauto (Otonom Ajan)</span>
                 <span className="text-xs text-muted-foreground mt-1">Hedefi planlar, araçları (web, hesap, kod, zaman) otomatik çağırır ve adım adım çözer.</span>
               </div>
-              <Button variant={isAutopilot ? "default" : "outline"} size="sm" onClick={() => setIsAutopilot(!isAutopilot)} className={isAutopilot ? "bg-primary text-primaryAccent" : ""}>
-                {isAutopilot ? 'Açık' : 'Kapalı'}
-              </Button>
+              <div className="flex items-center gap-2 shrink-0">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  type="button"
+                  onClick={async () => {
+                    const { data: { session } } = await supabase.auth.getSession()
+                    const token = session?.access_token || useStore.getState().authToken
+                    const headers: Record<string, string> = {}
+                    if (token) headers.Authorization = `Bearer ${token}`
+                    setAuthHeaders(headers)
+                    setShowRuns(true)
+                  }}
+                  className="flex items-center gap-1 text-xs"
+                  title="Ajan Çalışma Geçmişi"
+                >
+                  <History size={14} />
+                  <span>Geçmiş</span>
+                </Button>
+                <Button variant={isAutopilot ? "default" : "outline"} size="sm" onClick={() => setIsAutopilot(!isAutopilot)} className={isAutopilot ? "bg-primary text-primaryAccent" : ""}>
+                  {isAutopilot ? 'Açık' : 'Kapalı'}
+                </Button>
+              </div>
             </div>
 
             <div className="flex items-center justify-between gap-2 rounded-xl border border-primary/15 bg-accent p-3">
@@ -321,5 +347,7 @@ export default function PluginsDialog() {
         </div>
       </DialogContent>
     </Dialog>
+    <AgentRunsPanel open={showRuns} onClose={() => setShowRuns(false)} authHeaders={authHeaders} />
+    </>
   )
 }
