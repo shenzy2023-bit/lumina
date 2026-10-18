@@ -18,6 +18,7 @@ from typing import Any, AsyncGenerator, Dict, List, Optional, Tuple
 
 from llm_manager.agents.events import ev
 from llm_manager.agents.prompts import build_agent_system_prompt
+from llm_manager.agents.repository import AgentRunRepository, InMemoryRunRepository, RunStore
 from llm_manager.agents.settings import AgentSettingsStore
 from llm_manager.agents.tools.base import RiskLevel
 from llm_manager.agents.tools.registry import ToolRegistry, default_registry
@@ -86,36 +87,6 @@ def _preview(value: Any, limit: int = 400) -> str:
     return text[:limit]
 
 
-# ─── in-memory run store (bounded) ────────────────────────────────────────────
-class RunStore:
-    _instance: Optional["RunStore"] = None
-
-    def __init__(self, max_runs: int = 100) -> None:
-        self._runs: "OrderedDict[str, Dict[str, Any]]" = OrderedDict()
-        self._max = max_runs
-
-    @classmethod
-    def get_instance(cls) -> "RunStore":
-        if cls._instance is None:
-            cls._instance = cls()
-        return cls._instance
-
-    def add(self, run: Dict[str, Any]) -> None:
-        self._runs[run["id"]] = run
-        while len(self._runs) > self._max:
-            self._runs.popitem(last=False)
-
-    def update(self, run_id: str, **fields: Any) -> None:
-        if run_id in self._runs:
-            self._runs[run_id].update(fields)
-
-    def get(self, run_id: str) -> Optional[Dict[str, Any]]:
-        return self._runs.get(run_id)
-
-    def list_for_user(self, user_id: str, limit: int = 20) -> List[Dict[str, Any]]:
-        items = [r for r in self._runs.values() if r.get("user_id") == user_id]
-        return list(reversed(items))[:limit]
-
 
 # ─── runtime ──────────────────────────────────────────────────────────────────
 class AgentRuntime:
@@ -124,12 +95,23 @@ class AgentRuntime:
         router: Any,
         registry: Optional[ToolRegistry] = None,
         settings_store: Optional[AgentSettingsStore] = None,
-        run_store: Optional[RunStore] = None,
+        run_store: Optional[Any] = None,
+        repository: Optional[AgentRunRepository] = None,
     ) -> None:
         self.router = router
         self.registry = registry or default_registry()
         self.settings_store = settings_store or AgentSettingsStore.get_instance()
-        self.run_store = run_store or RunStore.get_instance()
+        if repository is not None:
+            self.repository = repository
+        elif run_store is not None:
+            if isinstance(run_store, RunStore):
+                self.repository = InMemoryRunRepository(run_store)
+            else:
+                self.repository = run_store
+        else:
+            self.repository = InMemoryRunRepository()
+        # backwards-compatible alias for existing callers
+        self.run_store = self.repository
 
     async def _generate(self, messages: List[Dict[str, Any]], model_name: str, temperature: float) -> str:
         return await asyncio.to_thread(
@@ -151,6 +133,7 @@ class AgentRuntime:
         temperature: Optional[float] = None,
         system_prompt: Optional[str] = None,
         session_id: Optional[str] = None,
+        access_token: Optional[str] = None,
     ) -> AsyncGenerator[Dict[str, Any], None]:
         run_id = f"run_{uuid.uuid4().hex[:12]}"
         settings = self.settings_store.get(user_id)
@@ -171,7 +154,7 @@ class AgentRuntime:
             "started_at": time.time(),
             "ended_at": None,
         }
-        self.run_store.add(run)
+        self.repository.add(run, access_token=access_token)
 
         yield ev(
             "run_started",
@@ -317,13 +300,16 @@ class AgentRuntime:
                 yield ev("token", run_id=run_id, text=piece)
                 await asyncio.sleep(0.01)
 
-        self.run_store.update(
+        self.repository.update(
             run_id,
-            status=run_status,
-            steps=steps,
-            tool_calls=tool_calls,
-            answer=answer,
-            ended_at=time.time(),
+            {
+                "status": run_status,
+                "steps": steps,
+                "tool_calls": tool_calls,
+                "answer": answer,
+                "ended_at": time.time(),
+            },
+            access_token=access_token,
         )
 
         yield ev(
