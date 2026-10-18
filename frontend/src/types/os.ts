@@ -199,7 +199,7 @@ export interface AgentToolCall {
   step: number
   tool: string
   args: Record<string, unknown>
-  status: 'running' | 'ok' | 'error' | 'denied' | 'approval_required' | 'duplicate'
+  status: 'running' | 'ok' | 'error' | 'denied' | 'approval_required' | 'duplicate' | 'expired'
   result: string
 }
 
@@ -214,12 +214,14 @@ export interface AgentRun {
   run_id: string
   model: string
   goal: string
-  status: 'running' | 'completed' | 'error'
+  status: 'running' | 'completed' | 'error' | 'cancelled'
   steps: AgentStep[]
   toolCalls: AgentToolCall[]
   answer?: string
   maxSteps?: number
   autoApprove?: boolean
+  plan?: string[]
+  approval?: { callId: string; tool: string; args: Record<string, unknown> }
 }
 
 export interface ChatMessage {

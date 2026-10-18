@@ -70,3 +70,36 @@ export async function streamLuminauto(
     }
   }
 }
+
+export async function decideAgentRun(
+  runId: string,
+  callId: string,
+  approved: boolean,
+  headers: Record<string, string>
+): Promise<void> {
+  await fetch(`/api/agent/runs/${runId}/decision`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...headers },
+    body: JSON.stringify({ call_id: callId, approved })
+  })
+}
+
+export async function cancelAgentRun(runId: string, headers: Record<string, string>): Promise<void> {
+  await fetch(`/api/agent/runs/${runId}/cancel`, { method: 'POST', headers })
+}
+
+export async function fetchAgentRuns(headers: Record<string, string>): Promise<AgentRunSummary[]> {
+  const res = await fetch('/api/agent/runs', { headers })
+  if (!res.ok) return []
+  const data = await res.json()
+  return data.runs || []
+}
+
+export interface AgentRunSummary {
+  id: string
+  goal: string
+  model: string
+  status: string
+  answer: string
+  started_at?: string
+}
