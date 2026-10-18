@@ -16,6 +16,7 @@ import uuid
 from collections import OrderedDict
 from typing import Any, AsyncGenerator, Dict, List, Optional, Tuple
 
+from llm_manager.agents.approvals import ApprovalBroker, get_approval_broker
 from llm_manager.agents.events import ev
 from llm_manager.agents.prompts import build_agent_system_prompt
 from llm_manager.agents.repository import AgentRunRepository, InMemoryRunRepository, RunStore
@@ -97,10 +98,12 @@ class AgentRuntime:
         settings_store: Optional[AgentSettingsStore] = None,
         run_store: Optional[Any] = None,
         repository: Optional[AgentRunRepository] = None,
+        approvals: Optional[ApprovalBroker] = None,
     ) -> None:
         self.router = router
         self.registry = registry or default_registry()
         self.settings_store = settings_store or AgentSettingsStore.get_instance()
+        self.approvals = approvals or get_approval_broker()
         if repository is not None:
             self.repository = repository
         elif run_store is not None:
@@ -185,6 +188,11 @@ class AgentRuntime:
 
         try:
             for step in range(1, resolved_steps + 1):
+                if self.approvals.is_cancelled(run_id):
+                    run_status = "cancelled"
+                    yield ev("run_cancelled", run_id=run_id)
+                    break
+
                 yield ev("status", status=f"🧠 Luminauto düşünüyor (adım {step}/{resolved_steps})...", done=False)
                 yield ev("step_started", run_id=run_id, step=step, title=f"Adım {step}")
 
@@ -227,11 +235,31 @@ class AgentRuntime:
                     call_status = "denied"
                     observation = f"'{name}' aracı kullanıcı ayarlarında devre dışı."
                 elif tool.risk == RiskLevel.CONFIRM and not auto_approve:
-                    call_status = "approval_required"
-                    observation = (
-                        f"'{name}' aracı onay gerektiriyor ve otomatik onay kapalı. "
-                        "Kullanıcı ayarlarından 'auto_approve' açılmadıkça çalıştırılamaz."
+                    yield ev(
+                        "approval_requested",
+                        run_id=run_id,
+                        step=step,
+                        call_id=call_id,
+                        tool=name,
+                        args=_preview(args),
+                        thought=thought[:300],
                     )
+                    approved = await self.approvals.wait(
+                        run_id,
+                        call_id,
+                        timeout=float(settings.get("approval_timeout", 300)),
+                    )
+                    if approved is None:
+                        call_status = "expired"
+                        observation = f"'{name}' aracı için onay zaman aşımına uğradı."
+                    elif not approved:
+                        call_status = "denied"
+                        observation = f"Kullanıcı '{name}' aracını reddetti."
+                    else:
+                        seen_signatures.add(signature)
+                        result = await tool.run(args)
+                        observation = result.text
+                        call_status = "ok" if result.ok else "error"
                 elif signature in seen_signatures:
                     call_status = "duplicate"
                     observation = (

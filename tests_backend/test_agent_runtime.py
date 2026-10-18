@@ -95,13 +95,15 @@ async def test_runtime_requires_approval_when_auto_off(tmp_path):
         ]
     )
     settings = AgentSettingsStore(path=str(tmp_path / "settings.json"))
-    settings.update("u1", {"auto_approve": False})
+    settings.update("u1", {"auto_approve": False, "approval_timeout": 0.05})
     runtime = AgentRuntime(router, build_default_registry(), settings)
     events = await _collect(
         runtime.run_stream(messages=[{"role": "user", "content": "print(1)"}], goal="print(1)", model_name="test/model", user_id="u1")
     )
+    req_event = next(e for e in events if e["type"] == "approval_requested")
+    assert req_event["tool"] == "python_exec"
     tool_event = next(e for e in events if e["type"] == "tool_call_finished")
-    assert tool_event["status"] == "approval_required"
+    assert tool_event["status"] == "expired"
 
 
 @pytest.mark.asyncio

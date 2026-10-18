@@ -12,6 +12,7 @@ _DEFAULT_SETTINGS: Dict[str, Any] = {
     "disabled_tools": [],
     "max_steps": 12,
     "temperature": 0.4,
+    "approval_timeout": 300,
 }
 
 
@@ -68,6 +69,10 @@ class AgentSettingsStore:
             merged["max_steps"] = max(1, min(int(merged.get("max_steps", 12)), 25))
         except (TypeError, ValueError):
             merged["max_steps"] = _DEFAULT_SETTINGS["max_steps"]
+        try:
+            merged["approval_timeout"] = max(0.0, float(merged.get("approval_timeout", 300)))
+        except (TypeError, ValueError):
+            merged["approval_timeout"] = _DEFAULT_SETTINGS["approval_timeout"]
         return merged
 
     def update(self, user_id: str, patch: Dict[str, Any]) -> Dict[str, Any]:
