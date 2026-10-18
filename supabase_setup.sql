@@ -167,3 +167,29 @@ DROP POLICY IF EXISTS "shared_sessions_owner_insert" ON public.shared_sessions;
 CREATE POLICY "shared_sessions_owner_insert" ON public.shared_sessions
 FOR INSERT WITH CHECK (auth.uid() = user_id);
 
+-- LUMINAUTO AGENT RUNS V1
+CREATE TABLE IF NOT EXISTS public.lumina_agent_runs (
+    id TEXT PRIMARY KEY,
+    user_id UUID REFERENCES auth.users(id) ON DELETE CASCADE,
+    session_id TEXT NULL REFERENCES public.sessions(session_id) ON DELETE SET NULL,
+    goal TEXT NOT NULL DEFAULT '' CHECK (char_length(goal) <= 2000),
+    model TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'running'
+        CHECK (status IN ('running', 'completed', 'error', 'cancelled')),
+    answer TEXT NOT NULL DEFAULT '',
+    tool_calls JSONB NOT NULL DEFAULT '[]'::jsonb,
+    steps JSONB NOT NULL DEFAULT '[]'::jsonb,
+    started_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc', now()),
+    ended_at TIMESTAMPTZ NULL
+);
+
+CREATE INDEX IF NOT EXISTS lumina_agent_runs_user_started_idx
+    ON public.lumina_agent_runs(user_id, started_at DESC);
+
+ALTER TABLE public.lumina_agent_runs ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "lumina_agent_runs_owner" ON public.lumina_agent_runs;
+CREATE POLICY "lumina_agent_runs_owner" ON public.lumina_agent_runs
+FOR ALL USING (auth.uid() = user_id) WITH CHECK (auth.uid() = user_id);
+
+
