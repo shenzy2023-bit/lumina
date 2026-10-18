@@ -5,7 +5,8 @@ import type { ChatMessage } from '@/types/os'
 import Videos from './Multimedia/Videos'
 import Images from './Multimedia/Images'
 import Audios from './Multimedia/Audios'
-import { memo, useState } from 'react'
+import { memo, useState, useEffect, useMemo } from 'react'
+import { supabase } from '@/lib/supabase'
 import AgentThinkingLoader from './AgentThinkingLoader'
 import { CouncilViewer } from './CouncilViewer'
 import ChartViewer from './ChartViewer'
@@ -178,7 +179,22 @@ const renderMessageBody = (text: string) => {
 }
 
 const AgentMessage = ({ message, runIndex }: MessageProps) => {
-  const { streamingErrorMessage } = useStore()
+  const { streamingErrorMessage, authToken } = useStore()
+  const [sessionToken, setSessionToken] = useState<string | null>(null)
+
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      if (session?.access_token) setSessionToken(session.access_token)
+    })
+  }, [])
+
+  const authHeaders = useMemo<Record<string, string>>(() => {
+    const token = sessionToken || authToken
+    const headers: Record<string, string> = {}
+    if (token) headers.Authorization = `Bearer ${token}`
+    return headers
+  }, [sessionToken, authToken])
+
   let messageContent
   if (message.streamingError) {
     const errorText = message.content || streamingErrorMessage || 'Bilinmeyen bir hata oluştu.';
@@ -462,7 +478,7 @@ const AgentMessage = ({ message, runIndex }: MessageProps) => {
           />
         ) : (
           <>
-            <AgentTimeline run={message.agentRun} />
+            <AgentTimeline run={message.agentRun} authHeaders={authHeaders} />
             <div className="text-md rounded-lg font-geist text-secondary prose-p:my-2">
               {messageContent}
             </div>

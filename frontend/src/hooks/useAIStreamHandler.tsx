@@ -192,10 +192,26 @@ const useAIChatStreamHandler = () => {
                     ...run,
                     run_id: String(event.run_id || run.run_id),
                     maxSteps: Number(event.max_steps || 0),
-                    autoApprove: Boolean(event.auto_approve)
+                    autoApprove: Boolean(event.auto_approve),
+                    ...(event.plan ? { plan: event.plan as string[] } : {})
                   }))
                 } else if (event.type === 'status' && event.status) {
                   setStatus(String(event.status))
+                } else if (event.type === 'approval_requested') {
+                  updateRun((run) => ({
+                    ...run,
+                    approval: {
+                      callId: String(event.call_id),
+                      tool: String(event.tool),
+                      args: parseArgsPreview(event.args)
+                    },
+                    toolCalls: run.toolCalls.map((call) =>
+                      call.id === String(event.call_id) ? { ...call, status: 'approval_required' } : call
+                    )
+                  }))
+                  setStatus(`⏸️ '${String(event.tool)}' aracı onay bekliyor`)
+                } else if (event.type === 'run_cancelled') {
+                  updateRun((run) => ({ ...run, status: 'cancelled' }))
                 } else if (event.type === 'step_started') {
                   updateRun((run) => ({
                     ...run,
