@@ -112,6 +112,18 @@ def api_smoke():
     except Exception as e:
         record("frontend proxy /api/agent/tools", False, repr(e))
 
+    try:
+        status, data = http_json(BACKEND + "/api/agent/runs")
+        record("backend GET /api/agent/runs", status == 200 and "runs" in data, f"HTTP {status}")
+    except Exception as e:
+        record("backend GET /api/agent/runs", False, repr(e))
+
+    try:
+        status, data = http_json(BACKEND + "/api/agent/runs/nonexistent-xyz/cancel", method="POST", body={})
+        record("agent cancel endpoint", status == 200 and data.get("cancelled") is True, f"HTTP {status}")
+    except Exception as e:
+        record("agent cancel endpoint", False, repr(e))
+
 
 # ---------------------------------------------------------------------------
 # Streaming chat via Ollama (exercises SSE contract end-to-end)
@@ -166,7 +178,7 @@ def agent_stream_smoke():
     }
     req = urllib.request.Request(BACKEND + "/api/agent/run/stream", data=json.dumps(payload).encode(), method="POST")
     req.add_header("Content-Type", "application/json")
-    events, started, finished, err = [], False, False, None
+    events, started, finished, err, run_status = [], False, False, None, None
     t0 = time.time()
     try:
         with urllib.request.urlopen(req, timeout=180) as r:
@@ -187,14 +199,15 @@ def agent_stream_smoke():
                     err = obj.get("message")
                 if etype == "run_finished":
                     finished = True
+                    run_status = obj.get("status")
     except Exception as e:
         err = repr(e)
     elapsed = round(time.time() - t0, 1)
     saw_tool = any(e in ("tool_call_started", "tool_call_finished") for e in events)
     record(
         f"SSE /api/agent/run/stream ({CHAT_MODEL})",
-        started and finished and not err,
-        f"events={sorted(set(events))} tool={saw_tool} err={err} {elapsed}s",
+        started and finished and bool(run_status) and not err,
+        f"events={sorted(set(events))} status={run_status} tool={saw_tool} err={err} {elapsed}s",
     )
 
 

@@ -144,12 +144,12 @@ lumina/
 
 ### 3.6. Luminauto Autonomous Agent (`llm_manager/agents/`)
 - **Concept:** A ReAct-style agent that plans, calls tools, observes results, and repeats until it produces a final answer.
-- **Routes (`agent_routes.py`):** `GET /api/agent/tools`, `GET|PUT /api/agent/settings`, `POST /api/agent/run`, `POST /api/agent/run/stream`, `GET /api/agent/runs/{id}`.
+- **Routes (`agent_routes.py`):** `GET /api/agent/tools`, `GET|PUT /api/agent/settings`, `POST /api/agent/run`, `POST /api/agent/run/stream`, `GET /api/agent/runs` (run history list), `GET /api/agent/runs/{id}` (run detail), `POST /api/agent/runs/{id}/decision` (approve/reject tool execution), `POST /api/agent/runs/{id}/cancel` (cancel run).
 - **Tool protocol:** The model emits JSON `{"tool": ..., "args": {...}, "thought": ...}`; the runtime parses it and executes the named tool. This avoids relying on native provider function-calling (works with Ollama).
 - **MVP tools:** `calculator`, `current_time`, `web_search`, `web_fetch` (SSRF-guarded), `python_exec` (`RiskLevel.CONFIRM`).
-- **Streaming:** SSE v2 events — `run_started`, `status`, `step_started`/`step_finished`, `tool_call_started`/`tool_call_finished`, `token`, `run_finished`, `error`. Runs are stored in an in-memory `RunStore` (bounded to 100).
-- **Human-in-the-loop:** Per-user `AgentSettingsStore` (JSON under `/tmp`, serverless-safe fallback); `auto_approve` defaults to `true` and gates `CONFIRM` risk tools.
-- **Frontend:** `lib/luminauto.ts` (SSE client), `components/chat/ChatArea/Messages/AgentTimeline.tsx` (step/tool timeline), `store.isAutopilot`, and the toggle in `PluginsDialog`; `useAIStreamHandler` branches to `/api/agent/run/stream` when autopilot is on.
+- **Streaming & Persistence:** SSE v2 events — `run_started`, `status`, `step_started`/`step_finished`, `tool_call_started`/`tool_call_finished`, `token`, `run_finished`, `error`. Runs are persisted via `AgentRunRepository` (`SupabaseAgentRunRepository` using the `agent_runs` table with automatic fallback to `InMemoryAgentRunRepository` bounded to 200 runs).
+- **Human-in-the-loop & Approval Broker:** Per-user `AgentSettingsStore` (JSON under `/tmp`, serverless-safe fallback); `auto_approve` gates `CONFIRM` risk tools and `approval_timeout` (default 300s) bounds pending calls. When `auto_approve` is false, `ApprovalBroker` pauses execution, notifies the client, and waits for interactive resolution (`approve`/`reject`) via `POST /api/agent/runs/{id}/decision`. Runs can be cancelled anytime via `POST /api/agent/runs/{id}/cancel`.
+- **Frontend:** `lib/luminauto.ts` (SSE client with decision/cancel/runs API), `components/chat/ChatArea/Messages/AgentTimeline.tsx` (step/tool timeline, plan checklist, interactive approval action buttons), `components/chat/ChatArea/Messages/AgentRunsPanel.tsx` (persisted run history drawer), `store.isAutopilot`, and the toggle in `PluginsDialog`; `useAIStreamHandler` branches to `/api/agent/run/stream` when autopilot is on.
 
 ---
 
