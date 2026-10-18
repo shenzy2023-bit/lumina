@@ -28,9 +28,16 @@ lumina/
 │   └── index.py               # Vercel Serverless entry point (`from app import app`)
 ├── llm_manager/               # Core backend business logic
 │   ├── config.py              # Environment configuration & model settings
+│   ├── agents/                # Luminauto autonomous agent runtime
+│   │   ├── runtime.py         # ReAct loop, SSE v2 event stream, RunStore
+│   │   ├── events.py          # SSE event envelope helper (`ev`)
+│   │   ├── prompts.py         # Agent system-prompt builder
+│   │   ├── settings.py        # Per-user agent settings (auto-approve etc.)
+│   │   └── tools/             # Tool base, builtin tools, registry
 │   ├── core/
 │   │   ├── admin_manager.py   # System metrics and admin capabilities
 │   │   ├── agent_manager.py   # Agent execution & context builder
+│   │   ├── agent_routes.py    # Luminauto API (/api/agent/*)
 │   │   ├── api_key_manager.py # Thread-safe API key pool with cooldowns & rotation
 │   │   ├── auth_routes.py     # Supabase Auth endpoints (register, login, me)
 │   │   ├── browser_agent.py   # Headless browser automation (disabled in serverless)
@@ -79,6 +86,7 @@ lumina/
 │   ├── package.json
 │   └── next.config.ts
 ├── tests_backend/             # Pytest test suite for FastAPI backend
+├── tests_e2e/                 # Playwright end-to-end smoke/UI suite (Python)
 ├── nginx/                     # Reverse proxy configuration for Docker deployments
 ├── docker-compose.yml         # Container configuration
 └── supabase_setup.sql         # PostgreSQL schema & RLS policies for Supabase
@@ -134,6 +142,15 @@ lumina/
 - Each project has dedicated system instructions, custom icon/color, and memory mode (`project`, `global`, or `off`).
 - Users can save code blocks, summaries, and documents as persistent **Artifacts** (`note`, `brief`, `checklist`, `table`, `research`, `decision`).
 
+### 3.6. Luminauto Autonomous Agent (`llm_manager/agents/`)
+- **Concept:** A ReAct-style agent that plans, calls tools, observes results, and repeats until it produces a final answer.
+- **Routes (`agent_routes.py`):** `GET /api/agent/tools`, `GET|PUT /api/agent/settings`, `POST /api/agent/run`, `POST /api/agent/run/stream`, `GET /api/agent/runs/{id}`.
+- **Tool protocol:** The model emits JSON `{"tool": ..., "args": {...}, "thought": ...}`; the runtime parses it and executes the named tool. This avoids relying on native provider function-calling (works with Ollama).
+- **MVP tools:** `calculator`, `current_time`, `web_search`, `web_fetch` (SSRF-guarded), `python_exec` (`RiskLevel.CONFIRM`).
+- **Streaming:** SSE v2 events — `run_started`, `status`, `step_started`/`step_finished`, `tool_call_started`/`tool_call_finished`, `token`, `run_finished`, `error`. Runs are stored in an in-memory `RunStore` (bounded to 100).
+- **Human-in-the-loop:** Per-user `AgentSettingsStore` (JSON under `/tmp`, serverless-safe fallback); `auto_approve` defaults to `true` and gates `CONFIRM` risk tools.
+- **Frontend:** `lib/luminauto.ts` (SSE client), `components/chat/ChatArea/Messages/AgentTimeline.tsx` (step/tool timeline), `store.isAutopilot`, and the toggle in `PluginsDialog`; `useAIStreamHandler` branches to `/api/agent/run/stream` when autopilot is on.
+
 ---
 
 ## 4. Environment Variables & Credentials
@@ -170,6 +187,9 @@ PYTHONPATH=. .venv/bin/pytest tests_backend -v
 # Run a specific test file
 PYTHONPATH=. .venv/bin/pytest tests_backend/test_pdf_processing.py -v
 
+# Run the Luminauto agent runtime tests
+PYTHONPATH=. .venv/bin/pytest tests_backend/test_agent_runtime.py -v
+
 # Lint with Ruff
 /home/efe/.local/bin/ruff check app.py llm_manager/ tests_backend/
 ```
@@ -192,6 +212,24 @@ npm run build
 # Run linting
 npm run lint
 ```
+
+### End-to-End (Playwright, Python)
+`tests_e2e/` holds a Playwright smoke/UI suite driven by the repo's own `.venv` (installed via `uv pip install --python .venv/bin/python playwright` + `.venv/bin/python -m playwright install chromium`). It exercises the running app (no source changes): backend API smoke, Luminauto agent registry + SSE run, admin auth guard, SSE chat streaming, and UI flows on `/login`, `/admin`, `/share/[id]`.
+
+```bash
+# One-time: install the browser binary
+.venv/bin/python -m playwright install chromium
+
+# Run against a local backend on :8019 and frontend on :3000
+LUMINA_CHAT_MODEL=ollama/llama3.2:3b .venv/bin/python tests_e2e/test_lumina_e2e.py
+```
+
+**Local run notes (verified):**
+- Local port `8000` may already be taken by an unrelated `litellm` proxy — run the backend on `8019` instead (`app.py`'s `__main__` default) with `LOW_MEMORY_MODE=true PORT=8019 .venv/bin/uvicorn app:app --host 127.0.0.1 --port 8019`.
+- Start the frontend pointing at the local backend without editing files: `BACKEND_URL=http://127.0.0.1:8019 npm run dev`.
+- With no provider keys in `.env`, `/api/chat` 500s for cloud models; use a local Ollama model (e.g. `ollama/llama3.2:3b`) via `model_name` for real chat/SSE coverage.
+- The `/api/chat` and `/api/chat/stream` field is `model_name` (not `model`).
+- See `TEST_REPORT.md` for the latest verified run (27/27 passed).
 
 ---
 

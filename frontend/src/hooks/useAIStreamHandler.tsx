@@ -6,6 +6,20 @@ import { useQueryState } from 'nuqs'
 import { COUNCIL_ROLES } from '@/lib/councilRoles'
 import { useAuth } from '@/hooks/useAuth'
 import { supabase } from '@/lib/supabase'
+import { streamLuminauto } from '@/lib/luminauto'
+import type { AgentRun } from '@/types/os'
+
+const parseArgsPreview = (value: unknown): Record<string, unknown> => {
+  if (value && typeof value === 'object') return value as Record<string, unknown>
+  if (typeof value === 'string') {
+    try {
+      return JSON.parse(value)
+    } catch {
+      return { raw: value }
+    }
+  }
+  return {}
+}
 
 const useAIChatStreamHandler = () => {
   const { user } = useAuth()
@@ -129,6 +143,149 @@ const useAIChatStreamHandler = () => {
             role_prompt: COUNCIL_ROLES[cm.roleId]?.prompt || ""
           })),
           judge_model: judgeModel || selectedModel
+        }
+
+        // ── Luminauto (Autonomous Agent) ─────────────────────────────────────
+        if (useStore.getState().isAutopilot) {
+          const runSeed: AgentRun = {
+            run_id: `local_${Date.now()}`,
+            model: effectiveModel,
+            goal: messageContent,
+            status: 'running',
+            steps: [],
+            toolCalls: []
+          }
+          const updateRun = (updater: (run: AgentRun) => AgentRun) => {
+            setMessages((prev) => {
+              const next = [...prev]
+              const last = next[next.length - 1]
+              if (last && last.role === 'agent') {
+                last.agentRun = updater(last.agentRun || runSeed)
+              }
+              return next
+            })
+          }
+          const setStatus = (status?: string) => {
+            setMessages((prev) => {
+              const next = [...prev]
+              const last = next[next.length - 1]
+              if (last && last.role === 'agent') last.statusMessage = status
+              return next
+            })
+          }
+
+          await streamLuminauto(
+            {
+              model_name: effectiveModel,
+              messages: messagesToSend,
+              goal: messageContent,
+              session_id: sessionId,
+              system_prompt: finalSysPrompt,
+              temperature
+            },
+            authHeaders,
+            abortRef.current.signal,
+            {
+              onEvent: (event) => {
+                if (event.type === 'run_started') {
+                  updateRun((run) => ({
+                    ...run,
+                    run_id: String(event.run_id || run.run_id),
+                    maxSteps: Number(event.max_steps || 0),
+                    autoApprove: Boolean(event.auto_approve)
+                  }))
+                } else if (event.type === 'status' && event.status) {
+                  setStatus(String(event.status))
+                } else if (event.type === 'step_started') {
+                  updateRun((run) => ({
+                    ...run,
+                    steps: [
+                      ...run.steps,
+                      { idx: Number(event.step), title: String(event.title || ''), status: 'running' }
+                    ]
+                  }))
+                } else if (event.type === 'step_finished') {
+                  updateRun((run) => ({
+                    ...run,
+                    steps: run.steps.map((step) =>
+                      step.idx === Number(event.step)
+                        ? { ...step, status: String(event.status), tool: event.tool ? String(event.tool) : step.tool }
+                        : step
+                    )
+                  }))
+                } else if (event.type === 'tool_call_started') {
+                  updateRun((run) => ({
+                    ...run,
+                    toolCalls: [
+                      ...run.toolCalls,
+                      {
+                        id: String(event.call_id),
+                        step: Number(event.step),
+                        tool: String(event.tool),
+                        args: parseArgsPreview(event.args),
+                        status: 'running',
+                        result: ''
+                      }
+                    ]
+                  }))
+                } else if (event.type === 'tool_call_finished') {
+                  updateRun((run) => ({
+                    ...run,
+                    toolCalls: run.toolCalls.map((call) =>
+                      call.id === String(event.call_id)
+                        ? {
+                            ...call,
+                            status: String(event.status) as AgentRun['toolCalls'][number]['status'],
+                            result: String(event.result || '')
+                          }
+                        : call
+                    )
+                  }))
+                } else if (event.type === 'error') {
+                  setMessages((prev) => {
+                    const next = [...prev]
+                    const last = next[next.length - 1]
+                    if (last && last.role === 'agent') {
+                      last.streamingError = true
+                      last.content = String(event.message || 'Bilinmeyen hata')
+                    }
+                    return next
+                  })
+                }
+              },
+              onToken: (text) => {
+                setMessages((prev) => {
+                  const next = [...prev]
+                  const last = next[next.length - 1]
+                  if (last && last.role === 'agent') {
+                    last.content = (last.content || '') + text
+                    last.statusMessage = undefined
+                  }
+                  return next
+                })
+              },
+              onFinish: (event) => {
+                if (event.session_id && event.session_id !== sessionId) {
+                  setSessionId(String(event.session_id), { shallow: true })
+                }
+                updateRun((run) => ({
+                  ...run,
+                  status: (String(event.status || 'completed') as AgentRun['status']) || 'completed',
+                  answer: String(event.answer || '')
+                }))
+                setMessages((prev) => {
+                  const next = [...prev]
+                  const last = next[next.length - 1]
+                  if (last && last.role === 'agent') {
+                    last.streaming = false
+                    last.statusMessage = undefined
+                  }
+                  return next
+                })
+              }
+            }
+          )
+          return
         }
 
         // ── Compare Mode (non-streaming parallel fetch) ──────────────────────

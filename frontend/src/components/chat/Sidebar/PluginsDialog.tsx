@@ -44,6 +44,7 @@ export default function PluginsDialog() {
     isGrammarChecker, setIsGrammarChecker,
     isReasoning, setIsReasoning,
     isCouncilMode, setIsCouncilMode,
+    isAutopilot, setIsAutopilot,
     councilMembers, setCouncilMembers,
     judgeModel, setJudgeModel,
     agents
@@ -105,6 +106,16 @@ export default function PluginsDialog() {
               </div>
               <Button variant={isHumanizer ? "default" : "outline"} size="sm" onClick={() => setIsHumanizer(!isHumanizer)} className={isHumanizer ? "bg-primary text-primaryAccent" : ""}>
                 {isHumanizer ? 'Açık' : 'Kapalı'}
+              </Button>
+            </div>
+
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-primary/15 bg-accent p-3">
+              <div className="flex flex-col">
+                <span className="flex items-center gap-2 text-sm font-medium text-primary"><Bot size={16} /> Luminauto (Otonom Ajan)</span>
+                <span className="text-xs text-muted-foreground mt-1">Hedefi planlar, araçları (web, hesap, kod, zaman) otomatik çağırır ve adım adım çözer.</span>
+              </div>
+              <Button variant={isAutopilot ? "default" : "outline"} size="sm" onClick={() => setIsAutopilot(!isAutopilot)} className={isAutopilot ? "bg-primary text-primaryAccent" : ""}>
+                {isAutopilot ? 'Açık' : 'Kapalı'}
               </Button>
             </div>
 

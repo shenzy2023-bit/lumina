@@ -194,9 +194,38 @@ export interface ReasoningMessage {
   }
   created_at?: number
 }
+export interface AgentToolCall {
+  id: string
+  step: number
+  tool: string
+  args: Record<string, unknown>
+  status: 'running' | 'ok' | 'error' | 'denied' | 'approval_required' | 'duplicate'
+  result: string
+}
+
+export interface AgentStep {
+  idx: number
+  title: string
+  status: string
+  tool?: string
+}
+
+export interface AgentRun {
+  run_id: string
+  model: string
+  goal: string
+  status: 'running' | 'completed' | 'error'
+  steps: AgentStep[]
+  toolCalls: AgentToolCall[]
+  answer?: string
+  maxSteps?: number
+  autoApprove?: boolean
+}
+
 export interface ChatMessage {
   role: 'user' | 'agent' | 'system' | 'tool'
   content: string
+  agentRun?: AgentRun
   modelName?: string
   content2?: string
   modelName2?: string

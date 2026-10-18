@@ -74,6 +74,7 @@ from llm_manager.core.auth_routes import register_auth_routes
 from llm_manager.core.web_research import bounded_search_query, classify_query
 from llm_manager.core.rag_contract import build_rag_status
 from llm_manager.core.agent_manager import AgentManager
+from llm_manager.core.agent_routes import register_agent_routes
 from llm_manager.core.github_explorer import extract_github_targets, fetch_github_context
 from llm_manager.core.deep_research import DeepResearchManager
 
@@ -223,6 +224,7 @@ admin_manager = AdminManager(session_manager=session_manager, model_registry=reg
 mem0_manager = Mem0Manager.get_instance()
 register_product_workspace_routes(app, session_manager, mem0_manager)
 register_auth_routes(app, session_manager)
+register_agent_routes(app, session_manager, router)
 rag_manager = RAGManager.get_instance() if RAGManager else None
 persona_manager = PersonaManager()
 
