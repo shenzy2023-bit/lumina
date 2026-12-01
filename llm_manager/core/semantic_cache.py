@@ -86,17 +86,29 @@ class SemanticCacheManager:
                     return None
         return None
 
-    async def check_cache(self, user_message: str, model_name: str) -> Optional[str]:
+    async def check_cache(
+        self,
+        user_message: str,
+        model_name: str,
+        user_id: Optional[str] = None,
+    ) -> Optional[str]:
         if not self.enabled:
             return None
-            
+
+        # SECURITY: cache kayıtları kullanıcıya göre ayrıştırılır. Aksi halde
+        # benzer soruyu soran başka bir kullanıcı, ilk kullanıcının cevabını
+        # (ve bağlamını) alırdı.
+        cache_owner = user_id or "anon"
         vector = await self._get_embedding(user_message)
         if not vector:
             return None
-            
+
         try:
             from qdrant_client.models import Filter, FieldCondition, MatchValue
-            search_filter = Filter(must=[FieldCondition(key="model_name", match=MatchValue(value=model_name))])
+            search_filter = Filter(must=[
+                FieldCondition(key="model_name", match=MatchValue(value=model_name)),
+                FieldCondition(key="user_id", match=MatchValue(value=cache_owner)),
+            ])
             
             loop = asyncio.get_running_loop()
             results = await loop.run_in_executor(None, lambda: self.qclient.search(
@@ -116,10 +128,17 @@ class SemanticCacheManager:
             logger.error(f"Semantic Cache arama hatası: {e}")
             return None
 
-    async def add_to_cache(self, user_message: str, assistant_response: str, model_name: str):
+    async def add_to_cache(
+        self,
+        user_message: str,
+        assistant_response: str,
+        model_name: str,
+        user_id: Optional[str] = None,
+    ):
         if not self.enabled:
             return
-            
+
+        cache_owner = user_id or "anon"
         vector = await self._get_embedding(user_message)
         if not vector:
             return
@@ -136,7 +155,8 @@ class SemanticCacheManager:
                         payload={
                             "user_message": user_message,
                             "assistant_response": assistant_response,
-                            "model_name": model_name
+                            "model_name": model_name,
+                            "user_id": cache_owner,
                         }
                     )
                 ]

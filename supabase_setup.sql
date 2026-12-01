@@ -56,6 +56,22 @@ CREATE POLICY "Users can insert runs to their sessions" ON runs
         session_id IN (SELECT session_id FROM sessions WHERE user_id = auth.uid())
     );
 
+-- 3.1 Analitik logları (SECURITY FIX)
+-- analytics_logs ham prompt ve cevapları içerir. RLS olmadan publishable (anon)
+-- anahtarı elinde olan herkes tüm kullanıcıların sohbetini okuyabilir.
+ALTER TABLE public.analytics_logs ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "analytics_owner_select" ON public.analytics_logs;
+CREATE POLICY "analytics_owner_select" ON public.analytics_logs
+    FOR SELECT USING (auth.uid() = user_id);
+
+DROP POLICY IF EXISTS "analytics_owner_insert" ON public.analytics_logs;
+CREATE POLICY "analytics_owner_insert" ON public.analytics_logs
+    FOR INSERT WITH CHECK (auth.uid() = user_id);
+
+-- Anon rolü bu tabloya hiçbir şekilde erişemez.
+REVOKE ALL ON public.analytics_logs FROM anon;
+
 -- LUMINA WORKSPACE V1
 -- Projects, saved outputs and user-controlled workspace preferences.
 CREATE TABLE IF NOT EXISTS public.lumina_projects (
@@ -159,13 +175,83 @@ CREATE TABLE IF NOT EXISTS public.shared_sessions (
 );
 
 ALTER TABLE public.shared_sessions ENABLE ROW LEVEL SECURITY;
+
+-- SECURITY FIX: "FOR SELECT USING (true)" tüm paylaşım kayıtlarını anon role
+-- açıyordu (public_id, session_id, user_id enumerasyonu). Public okuma artık
+-- yalnızca aşağıdaki SECURITY DEFINER fonksiyon üzerinden, bilinen public_id
+-- ile ve TTL kontrolüyle yapılır.
 DROP POLICY IF EXISTS "shared_sessions_public_read" ON public.shared_sessions;
-CREATE POLICY "shared_sessions_public_read" ON public.shared_sessions
-FOR SELECT USING (true);
+
+DROP POLICY IF EXISTS "shared_sessions_owner_select" ON public.shared_sessions;
+CREATE POLICY "shared_sessions_owner_select" ON public.shared_sessions
+FOR SELECT USING (auth.uid() = user_id);
 
 DROP POLICY IF EXISTS "shared_sessions_owner_insert" ON public.shared_sessions;
 CREATE POLICY "shared_sessions_owner_insert" ON public.shared_sessions
 FOR INSERT WITH CHECK (auth.uid() = user_id);
+
+DROP POLICY IF EXISTS "shared_sessions_owner_delete" ON public.shared_sessions;
+CREATE POLICY "shared_sessions_owner_delete" ON public.shared_sessions
+FOR DELETE USING (auth.uid() = user_id);
+
+-- Paylaşılan oturumu TTL kontrolüyle döndüren fonksiyon. RLS'i yalnızca bu
+-- fonksiyon aşar; çağıran yalnızca doğru public_id'yi biliyorsa içeriğe erişir.
+CREATE OR REPLACE FUNCTION public.get_shared_session(
+    p_public_id text,
+    p_ttl_seconds bigint DEFAULT 604800
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+DECLARE
+    v_session_id text;
+    v_created_at bigint;
+    v_session jsonb;
+    v_runs jsonb;
+BEGIN
+    IF p_public_id IS NULL OR length(p_public_id) < 8 OR length(p_public_id) > 128 THEN
+        RETURN NULL;
+    END IF;
+
+    -- TTL 0 veya negatif "süresiz" anlamına gelmemeli.
+    IF p_ttl_seconds IS NULL OR p_ttl_seconds <= 0 THEN
+        RETURN NULL;
+    END IF;
+
+    SELECT session_id, created_at
+      INTO v_session_id, v_created_at
+      FROM public.shared_sessions
+     WHERE public_id = p_public_id;
+
+    IF v_session_id IS NULL THEN
+        RETURN NULL;
+    END IF;
+
+    IF (extract(epoch FROM now())::bigint - v_created_at) > p_ttl_seconds THEN
+        RETURN NULL;
+    END IF;
+
+    SELECT to_jsonb(s) INTO v_session
+      FROM public.sessions s
+     WHERE s.session_id = v_session_id;
+
+    IF v_session IS NULL THEN
+        RETURN NULL;
+    END IF;
+
+    SELECT coalesce(jsonb_agg(to_jsonb(r) ORDER BY r.id), '[]'::jsonb)
+      INTO v_runs
+      FROM public.runs r
+     WHERE r.session_id = v_session_id;
+
+    RETURN jsonb_build_object('session', v_session, 'runs', v_runs);
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.get_shared_session(text, bigint) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.get_shared_session(text, bigint) TO anon, authenticated;
 
 -- LUMINAUTO AGENT RUNS V1
 CREATE TABLE IF NOT EXISTS public.lumina_agent_runs (

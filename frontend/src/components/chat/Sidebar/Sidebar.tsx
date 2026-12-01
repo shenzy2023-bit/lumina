@@ -18,6 +18,7 @@ import { Pin, ShieldCheck } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { WorkspaceSelector } from './WorkspaceSelector'
 import SecretAdminModal from './SecretAdminModal'
+import { getAdminKey, isAdminUnlocked as hasAdminKey } from '@/lib/adminSession'
 import { toast } from 'sonner'
 
 const SidebarHeader = ({ onLogoClick }: { onLogoClick?: () => void }) => (
@@ -74,7 +75,7 @@ const Sidebar = () => {
   useEffect(() => {
     setIsMounted(true)
     if (hydrated) initialize()
-    if (typeof window !== 'undefined' && localStorage.getItem('lumina_admin_unlocked') === 'true') {
+    if (hasAdminKey()) {
       setIsAdminUnlocked(true)
     }
   }, [initialize, hydrated])
@@ -84,7 +85,7 @@ const Sidebar = () => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'a') {
         e.preventDefault()
-        const savedKey = localStorage.getItem('lumina_admin_key')
+        const savedKey = getAdminKey()
         if (savedKey) {
           setIsAdminUnlocked((prev) => !prev)
           toast.info('Yönetici paneli görünürlüğü değiştirildi.')

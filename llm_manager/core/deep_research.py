@@ -54,6 +54,48 @@ def clean_html(raw_html: str) -> str:
     return text
 
 
+def is_safe_remote_url(url: str) -> bool:
+    """SSRF koruması: yalnızca genel (private olmayan) HTTP(S) hedeflerine izin ver.
+
+    Arama sonuçları saldırgan kontrollü olabilir; sunucunun iç ağa veya bulut
+    metadata uçlarına istek atmasını engeller.
+    """
+    if not url:
+        return False
+    try:
+        import ipaddress
+        import socket
+        from urllib.parse import urlparse
+
+        parsed = urlparse(url)
+        if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+            return False
+        if parsed.username or parsed.password:
+            return False
+        if parsed.port not in {None, 80, 443}:
+            return False
+        hostname = parsed.hostname.lower().rstrip(".")
+        if hostname in {"localhost", "localhost.localdomain"} or hostname.endswith(".localhost"):
+            return False
+        addresses = socket.getaddrinfo(hostname, parsed.port or 443, type=socket.SOCK_STREAM)
+        if not addresses:
+            return False
+        for entry in addresses:
+            address = ipaddress.ip_address(entry[4][0])
+            if (
+                address.is_private
+                or address.is_loopback
+                or address.is_link_local
+                or address.is_reserved
+                or address.is_multicast
+                or address.is_unspecified
+            ):
+                return False
+        return True
+    except (ValueError, OSError):
+        return False
+
+
 def is_pdf_candidate(url: str, content_type: str = "") -> bool:
     """Check if URL or content-type indicates a PDF document."""
     parsed = urlparse(url)
@@ -330,6 +372,13 @@ class DeepResearchManager:
 
         try:
             resp = await client.get(url, headers=HEADERS, timeout=HTTP_TIMEOUT_SECONDS, follow_redirects=True)
+            # SECURITY: yönlendirme sonrası hedef iç ağa düşebilir; nihai adresi
+            # de doğrula (DNS rebinding / açık yönlendirme).
+            final_url = str(getattr(resp, "url", "") or "")
+            if final_url.startswith(("http://", "https://")) and not is_safe_remote_url(final_url):
+                logger.warning("Deep research: yönlendirme güvenli olmayan hedefe gitti (%s), atlandı.", url)
+                result["error"] = "Güvenli olmayan hedef"
+                return result
             content_type = resp.headers.get("content-type", "")
 
             if is_pdf_candidate(url, content_type):
@@ -397,6 +446,15 @@ class DeepResearchManager:
         if not selected_targets and targets:
             selected_targets = targets[:10]
 
+        # SECURITY: yalnızca genel HTTP(S) hedefleri taranır (SSRF).
+        before_filter = len(selected_targets)
+        selected_targets = [t for t in selected_targets if is_safe_remote_url(t.get("url", ""))]
+        if before_filter != len(selected_targets):
+            logger.warning(
+                "Deep research: %d hedef güvenli olmadığı için atlandı.",
+                before_filter - len(selected_targets),
+            )
+
         if status_callback:
             await status_callback(
                 f"📄 {len(selected_targets)} kaynak taranıyor ({len(pdf_targets)} PDF / Döküman tespit edildi)..."
@@ -405,7 +463,7 @@ class DeepResearchManager:
         web_sources = []
         pdf_sources = []
 
-        async with httpx.AsyncClient(verify=False, follow_redirects=True) as client:
+        async with httpx.AsyncClient(verify=True, follow_redirects=True) as client:
             wiki_task = fetch_wikipedia_knowledge(core_topic or topic, client) if (core_topic or topic) else None
             fetch_tasks = [self.fetch_target(client, t, topic=core_topic or topic) for t in selected_targets]
 

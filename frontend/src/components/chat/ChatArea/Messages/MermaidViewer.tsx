@@ -50,14 +50,24 @@ export default function MermaidViewer({ chart }: MermaidViewerProps) {
             secondaryColor: '#27272a',
             tertiaryColor: '#18181b',
           },
-          securityLevel: 'loose',
+          // SECURITY: 'loose' mermaid modu HTML etiketlerini sanitize etmez ve
+          // render sonrası SVG dangerouslySetInnerHTML ile DOM'a yazıldığı için
+          // model çıktısından script çalıştırılabilirdi. 'strict' moda alındı.
+          securityLevel: 'strict',
           fontFamily: 'inherit',
         })
 
         const id = `mermaid-${Math.random().toString(36).substring(2, 9)}`
         const { svg } = await mermaid.render(id, cleanChart)
         if (isMounted) {
-          setSvgContent(svg)
+          // Defence in depth: even if mermaid changes its policy, strip any
+          // script/event-handler surface before the SVG reaches the DOM.
+          const { default: DOMPurify } = await import('dompurify')
+          const sanitized =
+            typeof DOMPurify.sanitize === 'function'
+              ? DOMPurify.sanitize(svg, { USE_PROFILES: { svg: true, svgFilters: true } })
+              : svg
+          setSvgContent(sanitized)
         }
       } catch (err: unknown) {
         if (isMounted) {

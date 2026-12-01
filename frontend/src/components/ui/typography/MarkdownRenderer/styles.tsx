@@ -231,10 +231,16 @@ const InlineCode = ({ className, children, ...props }: { className?: string, chi
         {showPreview && isWebPreview ? (
           <div className="p-4 bg-white dark:bg-zinc-950 min-h-[160px] flex items-center justify-center">
             {language === 'svg' ? (
-              <div
-                className="w-full flex justify-center p-4"
-                dangerouslySetInnerHTML={{ __html: codeContent }}
-              />
+              <div className="w-full flex justify-center p-4">
+                {/* SECURITY: SVG kaynağı DOM'a HTML olarak yazılmıyor.
+                    <img> içinde script/event handler çalışmaz. */}
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(codeContent)}`}
+                  alt="SVG önizleme"
+                  className="max-w-full h-auto"
+                />
+              </div>
             ) : (
               <iframe
                 title="Canlı Önizleme"

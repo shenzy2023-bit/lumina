@@ -20,6 +20,37 @@ class Config:
     ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY", "")
     OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY", "")
 
+    # SECURITY: sırlar diske yazılmaz. Yalnızca ortam değişkenleri (veya bir sır
+    # yöneticisi) kaynak kabul edilir; settings.json sadece sır olmayan tercihleri
+    # tutar.
+    SECRET_FIELDS = (
+        "gemini_api_key",
+        "browser_use_gemini_api_key",
+        "browser_use_cloud_api_key",
+        "groq_api_key",
+        "anthropic_api_key",
+        "openrouter_api_key",
+    )
+
+    @classmethod
+    def _purge_legacy_secrets(cls, data: dict) -> bool:
+        """Eski sürümlerin diske yazdığı anahtarları temizler."""
+        if not any(field in data for field in cls.SECRET_FIELDS):
+            return False
+        for field in cls.SECRET_FIELDS:
+            data.pop(field, None)
+        try:
+            with open(SETTINGS_FILE, "w", encoding="utf-8") as f:
+                json.dump(data, f, indent=4)
+            import logging
+            logging.getLogger(__name__).warning(
+                "settings.json içinde düz metin API anahtarı bulundu ve temizlendi. "
+                "Anahtarları .env üzerinden tanımlayın."
+            )
+        except OSError:
+            pass
+        return True
+
     @classmethod
     def load_settings(cls):
         if os.path.exists(SETTINGS_FILE):
@@ -28,12 +59,7 @@ class Config:
                     data = json.load(f)
                     cls.MODELS_DIR = data.get("models_dir", cls.MODELS_DIR)
                     cls.AIRLLM_THRESHOLD_GB = data.get("airllm_threshold", cls.AIRLLM_THRESHOLD_GB)
-                    cls.GEMINI_API_KEY = data.get("gemini_api_key", cls.GEMINI_API_KEY)
-                    cls.BROWSER_USE_GEMINI_API_KEY = data.get("browser_use_gemini_api_key", cls.BROWSER_USE_GEMINI_API_KEY)
-                    cls.BROWSER_USE_CLOUD_API_KEY = data.get("browser_use_cloud_api_key", cls.BROWSER_USE_CLOUD_API_KEY)
-                    cls.GROQ_API_KEY = data.get("groq_api_key", cls.GROQ_API_KEY)
-                    cls.ANTHROPIC_API_KEY = data.get("anthropic_api_key", cls.ANTHROPIC_API_KEY)
-                    cls.OPENROUTER_API_KEY = data.get("openrouter_api_key", cls.OPENROUTER_API_KEY)
+                    cls._purge_legacy_secrets(data)
             except Exception as e:
                 import logging
                 logging.getLogger(__name__).error(f"Ayarlar yuklenemedi: {e}")
@@ -52,15 +78,11 @@ class Config:
 
     @classmethod
     def save_settings(cls):
+        # Sırlar bilinçli olarak burada yok: yalnızca sır olmayan tercihler
+        # kalıcılaştırılır.
         data = {
             "models_dir": cls.MODELS_DIR,
             "airllm_threshold": cls.AIRLLM_THRESHOLD_GB,
-            "gemini_api_key": cls.GEMINI_API_KEY,
-            "browser_use_gemini_api_key": cls.BROWSER_USE_GEMINI_API_KEY,
-            "browser_use_cloud_api_key": cls.BROWSER_USE_CLOUD_API_KEY,
-            "groq_api_key": cls.GROQ_API_KEY,
-            "anthropic_api_key": cls.ANTHROPIC_API_KEY,
-            "openrouter_api_key": cls.OPENROUTER_API_KEY
         }
         try:
             with open(SETTINGS_FILE, "w", encoding="utf-8") as f:

@@ -12,6 +12,7 @@ on:
     paths:
       - '**.py'
       - 'requirements*.txt'
+      - '.github/workflows/backend-ci.yml'
 
 jobs:
   lint-and-check:
@@ -28,24 +29,26 @@ jobs:
           python-version: '3.11'
           cache: 'pip'
 
-      - name: 📦 Install lint tools
+      - name: 📦 Install backend dependencies and tools
         run: |
-          pip install ruff mypy pydantic fastapi pytest
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install ruff mypy bandit pytest
 
-      - name: 🧪 Run backend contract tests
-        run: python -m unittest discover -s tests_backend -p 'test_rag_contract.py'
+      - name: 🧪 Run backend tests
+        run: PYTHONPATH=. python -m pytest tests_backend -q
 
       - name: 🔍 Ruff lint
         run: |
           # Eski kod tabanındaki stil borcu ayrı ele alınana kadar kritik sözdizimi
           # ve isim çözümleme ihlallerini tüm backendde koru.
-          ruff check llm_manager/ app.py --select E9,F --ignore F401,F541,F811
+          python -m ruff check llm_manager/ app.py --select E9,F --ignore F401,F541,F811
           # Yeni RAG transport sözleşmesi ve doğrulama testleri tam lint kapsamındadır.
-          ruff check llm_manager/core/rag_contract.py tests_backend/test_rag_contract.py
+          python -m ruff check llm_manager/core/rag_contract.py tests_backend/test_rag_contract.py
 
       - name: 🔎 Type check (mypy)
         run: |
-          mypy llm_manager/config.py llm_manager/core/session_manager.py --ignore-missing-imports --no-strict-optional
+          python -m mypy llm_manager/config.py llm_manager/core/session_manager.py --ignore-missing-imports --no-strict-optional
         continue-on-error: true
 
   security-scan:
@@ -67,4 +70,13 @@ jobs:
       - name: 🛡️ Bandit security lint
         run: |
           pip install bandit
-          bandit -r llm_manager/ app.py -ll --exclude .venv || true
+          python -m bandit -r llm_manager/ app.py -ll --exclude .venv
+
+      - name: 🧾 Dependency audit (pip-audit)
+        run: |
+          pip install pip-audit
+          pip-audit -r requirements.txt --strict || echo "pip-audit uyarıları raporlandı"
+        continue-on-error: true
+
+      - name: 🔒 Security regression tests
+        run: PYTHONPATH=. python -m pytest tests_backend/test_security_hardening.py -q

@@ -6,6 +6,7 @@ import { toast } from 'sonner'
 import { TextArea } from '@/components/ui/textarea'
 import { Button } from '@/components/ui/button'
 import { useStore } from '@/store'
+import { getAuthHeaders } from '@/lib/authHeaders'
 import useAIChatStreamHandler from '@/hooks/useAIStreamHandler'
 import Icon from '@/components/ui/icon'
 import type { IconType } from '@/components/ui/icon/types'
@@ -96,7 +97,7 @@ const ChatInput = () => {
     try {
       const res = await fetch('/api/prompt/enhance', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: await getAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({ prompt: trimmed })
       })
       if (!res.ok) throw new Error('İyileştirme başarısız oldu')

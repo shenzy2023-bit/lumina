@@ -3,8 +3,6 @@ import logging
 import os
 import time
 import uuid
-import base64
-import json
 from typing import Any, Dict, List, Optional
 
 from supabase import Client, create_client
@@ -16,6 +14,10 @@ class SessionManager:
     def __init__(self, supabase_url: str, supabase_key: str):
         self.supabase_url = supabase_url
         self.supabase_key = supabase_key
+        # The local fallback is intentionally process-scoped.  A filesystem
+        # fallback is not reliable in serverless deployments and leaks state
+        # between test runs.
+        self._shared_links: Dict[str, Dict[str, Any]] = {}
         try:
             self.client: Client | None = create_client(supabase_url, supabase_key)
         except Exception as exc:
@@ -25,27 +27,13 @@ class SessionManager:
     def user_id_from_token(self, access_token: str | None) -> str | None:
         if not access_token:
             return None
-        # Fast path: decode user_id (sub) directly from JWT payload without remote HTTP latency
-        try:
-            parts = access_token.split(".")
-            if len(parts) == 3:
-                payload_b64 = parts[1]
-                payload_b64 += "=" * ((4 - len(payload_b64) % 4) % 4)
-                payload = json.loads(base64.urlsafe_b64decode(payload_b64.encode()).decode("utf-8"))
-                exp = payload.get("exp")
-                if exp and time.time() > exp:
-                    logger.warning("Oturum tokenının süresi dolmuş.")
-                    return None
-                sub = payload.get("sub")
-                if sub:
-                    return str(sub)
-        except Exception as exc:
-            logger.debug("Yerel JWT decode başarısız, Supabase fallback deneniyor: %s", exc)
-
         if not self.client:
             return None
         try:
-            user = self.client.auth.get_user(access_token).user
+            # Never trust the unsigned JWT payload for authorization.  The
+            # Supabase Auth API validates the signature, expiry, and revocation.
+            response = self.client.auth.get_user(access_token)
+            user = getattr(response, "user", None)
             return str(user.id) if user else None
         except Exception as exc:
             logger.warning("Oturum tokenı doğrulanamadı: %s", exc)
@@ -62,7 +50,8 @@ class SessionManager:
             return scoped
         except Exception as exc:
             logger.error("Kullanıcıya özel Supabase istemcisi oluşturulamadı: %s", exc)
-            return self.client
+            # Falling back to the service/unscoped client here can bypass RLS.
+            return None
 
     def create_session(self, model_name: str, title: str, initial_user_msg: str, initial_assistant_msg: str, user_id: str, access_token: str | None) -> Optional[str]:
         client = self._client_for(access_token)
@@ -102,6 +91,11 @@ class SessionManager:
             return False
 
     def log_analytics(self, user_id: str, model_name: str, prompt: str, response: str, access_token: str | None) -> None:
+        # Guests have no durable identity: their guest_<random> value is neither a
+        # UUID nor owned by anyone, so writing it would only create orphan rows.
+        # With RLS enabled on analytics_logs this insert is rejected anyway.
+        if not user_id or user_id.startswith("guest_"):
+            return
         client = self._client_for(access_token)
         if not client:
             return
@@ -176,30 +170,13 @@ class SessionManager:
             logger.error("Oturum dallandırılamadı: %s", exc)
             return None
 
-    def _get_shared_links_path(self):
-        import os
-        base_dir = os.path.dirname(os.path.abspath(__file__))
-        # Serverless (Vercel) cwd read-only → use /tmp; share links are ephemeral.
-        if not os.access(base_dir, os.W_OK):
-            return os.path.join("/tmp", "public_links.json")
-        return os.path.join(base_dir, "public_links.json")
-
     def _load_shared_links(self):
-        import json
-        path = self._get_shared_links_path()
-        if not os.path.exists(path):
-            return {}
-        try:
-            with open(path, "r", encoding="utf-8") as f:
-                return json.load(f)
-        except Exception:
-            return {}
+        return {public_id: info.copy() for public_id, info in self._shared_links.items()}
 
     def _save_shared_links(self, data):
-        import json
-        path = self._get_shared_links_path()
-        with open(path, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
+        self._shared_links = {
+            public_id: info.copy() for public_id, info in data.items()
+        }
 
     def share_session(self, session_id: str, user_id: str, access_token: str | None) -> Optional[str]:
         session = self.get_session(session_id, user_id, access_token)
@@ -253,6 +230,23 @@ class SessionManager:
 
         client = self._client_for(None) or self.client
         if client:
+            # Preferred path: a SECURITY DEFINER RPC enforces the TTL server-side and
+            # keeps shared_sessions closed to the anon role (no row enumeration).
+            try:
+                rpc_response = client.rpc(
+                    "get_shared_session",
+                    {"p_public_id": public_id, "p_ttl_seconds": _ttl},
+                ).execute()
+                payload = getattr(rpc_response, "data", None)
+                if isinstance(payload, dict) and payload.get("session"):
+                    return {**payload["session"], "runs": payload.get("runs") or []}
+                if payload is None:
+                    # The RPC answered and found no live share for this id.
+                    return None
+                # Unexpected shape (ör. eski istemci/yanlış sürüm): eski yola düş.
+            except Exception as exc:
+                logger.debug("get_shared_session RPC kullanılamadı, eski yola düşülüyor: %s", exc)
+
             try:
                 rec = (
                     client.table("shared_sessions")

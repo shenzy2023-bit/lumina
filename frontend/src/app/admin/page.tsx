@@ -17,6 +17,7 @@ import {
   Users
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { clearAdminKey, getAdminKey } from '@/lib/adminSession'
 
 export default function AdminPage() {
   const router = useRouter()
@@ -48,22 +49,23 @@ export default function AdminPage() {
       setMetrics(data)
       setIsAuthenticated(true)
       setAdminKey(trimmedKey)
-      localStorage.setItem('lumina_admin_key', trimmedKey)
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : String(err))
       setIsAuthenticated(false)
       setMetrics(null)
-      localStorage.removeItem('lumina_admin_key')
+      clearAdminKey()
     } finally {
       setLoading(false)
     }
   }
 
   useEffect(() => {
-    const savedKey = localStorage.getItem('lumina_admin_key')
-    if (savedKey) {
-      setAdminKey(savedKey)
-      void fetchMetrics(savedKey)
+    // Anahtar yalnızca bellek içinde tutulduğu için sayfa yenilendiğinde
+    // kullanıcıdan yeniden istenir (kalıcı depo yok).
+    const inMemoryKey = getAdminKey()
+    if (inMemoryKey) {
+      setAdminKey(inMemoryKey)
+      void fetchMetrics(inMemoryKey)
     }
   }, [])
 
@@ -77,7 +79,7 @@ export default function AdminPage() {
     setAdminKey('')
     setMetrics(null)
     setError('')
-    localStorage.removeItem('lumina_admin_key')
+    clearAdminKey()
   }
 
   const metricCards = [

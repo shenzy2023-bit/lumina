@@ -14,6 +14,8 @@ import { Button } from '@/components/ui/button'
 import { ShieldCheck, Lock, Loader2 } from 'lucide-react'
 import { toast } from 'sonner'
 
+import { setAdminKey as storeAdminKey } from '@/lib/adminSession'
+
 interface SecretAdminModalProps {
   isOpen: boolean
   onClose: () => void
@@ -50,8 +52,8 @@ export const SecretAdminModal: React.FC<SecretAdminModalProps> = ({
         throw new Error('Geçersiz anahtar veya erişim reddedildi.')
       }
 
-      localStorage.setItem('lumina_admin_key', trimmed)
-      localStorage.setItem('lumina_admin_unlocked', 'true')
+      // Anahtar yalnızca bellek içinde tutulur (localStorage'a yazılmaz).
+      storeAdminKey(trimmed)
       toast.success('Yönetici girişi doğrulandı.')
       onClose()
       if (onSuccess) onSuccess()

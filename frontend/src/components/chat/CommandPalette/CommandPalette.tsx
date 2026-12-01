@@ -20,6 +20,8 @@ import {
   BookOpen
 } from 'lucide-react'
 
+import { getAdminKey } from '@/lib/adminSession'
+
 export const CommandPalette = () => {
   const [isOpen, setIsOpen] = useState(false)
   const [query, setQuery] = useState('')
@@ -132,7 +134,7 @@ export const CommandPalette = () => {
     ]
 
     // Admin option if unlocked
-    if (typeof window !== 'undefined' && localStorage.getItem('lumina_admin_key')) {
+    if (getAdminKey()) {
       actList.push({
         id: 'admin-panel',
         category: 'Eylemler',

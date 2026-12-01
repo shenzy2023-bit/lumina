@@ -4,6 +4,8 @@ import { useState, useRef, useCallback, useEffect } from 'react'
 import { Mic, MicOff, Volume2, VolumeX, Loader2 } from 'lucide-react'
 import { toast } from 'sonner'
 
+import { getAuthHeaders } from '@/lib/authHeaders'
+
 interface VoiceControlsProps {
   onTranscript: (text: string) => void
   textToSpeak?: string
@@ -152,7 +154,11 @@ export default function VoiceControls({ onTranscript, textToSpeak, onAutoSubmit 
         try {
           const formData = new FormData()
           formData.append('audio', blob, 'recording.webm')
-          const res = await fetch('/api/stt', { method: 'POST', body: formData })
+          const res = await fetch('/api/stt', {
+            method: 'POST',
+            headers: await getAuthHeaders(),
+            body: formData
+          })
           const data = await res.json()
           toast.dismiss(toastId)
           if (data.text?.trim()) {

@@ -10,6 +10,7 @@ on:
     branches: [main]
     paths:
       - 'frontend/**'
+      - '.github/workflows/frontend-ci.yml'
 
 defaults:
   run:
@@ -38,12 +39,34 @@ jobs:
         run: npm run lint
 
       - name: 🔨 Type Check
-        run: npx tsc --noEmit
+        run: npm run typecheck
+
+      - name: 🧷 DOM injection guard
+        run: |
+          # dangerouslySetInnerHTML yalnızca sanitize edilmiş Mermaid SVG çıktısında
+          # kullanılabilir. Yeni bir kullanım eklenirse CI kırılır.
+          violations=$(grep -rn "dangerouslySetInnerHTML" src --include=*.tsx --include=*.ts \
+            | grep -v "MermaidViewer.tsx" || true)
+          if [ -n "$violations" ]; then
+            echo "❌ Kaçışsız HTML sink'i bulundu:"
+            echo "$violations"
+            exit 1
+          fi
+          # innerHTML'e doğrudan atama yasak (React/JSX kullanın).
+          if grep -rnE "\.innerHTML[[:space:]]*=" src --include=*.tsx --include=*.ts; then
+            echo "❌ innerHTML ataması bulundu; JSX ile render edin."
+            exit 1
+          fi
+          echo "✅ DOM sink kontrolü temiz."
 
       - name: 🏗️ Build
         run: npm run build
         env:
           NEXT_TELEMETRY_DISABLED: 1
+
+      - name: 🧾 Dependency audit
+        run: npm audit --omit=dev --audit-level=high
+        continue-on-error: true
 
   lighthouse:
     name: Lighthouse Audit

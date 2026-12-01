@@ -12,6 +12,9 @@ logger = logging.getLogger(__name__)
 
 auth_router = APIRouter(tags=["auth"])
 
+# Tek bir kimlik doğrulama hatası mesajı: hesap enumerasyonunu engeller.
+_INVALID_CREDENTIALS = "E-posta veya şifre hatalı."
+
 
 class RegisterRequest(BaseModel):
     email: str = Field(min_length=3, max_length=254)
@@ -87,7 +90,7 @@ def _login(session_manager: Any, identifier: str, password: str) -> AuthResponse
         })
         session = result.session if hasattr(result, "session") else None
         if not session or not session.access_token:
-            raise HTTPException(status_code=401, detail="E-posta veya şifre hatalı.")
+            raise HTTPException(status_code=401, detail=_INVALID_CREDENTIALS)
         return AuthResponse(
             access_token=session.access_token,
             user=_user_info(result),
@@ -96,12 +99,12 @@ def _login(session_manager: Any, identifier: str, password: str) -> AuthResponse
         raise
     except Exception as exc:
         msg = str(exc).lower()
-        if "invalid login" in msg or "invalid credentials" in msg or "wrong password" in msg:
-            raise HTTPException(status_code=401, detail="E-posta veya şifre hatalı.")
-        if "not found" in msg or "user not found" in msg:
-            raise HTTPException(status_code=404, detail="Bu hesap bulunamadı. Önce kayıt olmalısın.")
+        # SECURITY: "kullanıcı yok" ile "şifre yanlış" ayrımı hesap enumerasyonuna
+        # izin veriyordu. Her iki durum da aynı kod ve mesajı döndürür.
+        if "invalid login" in msg or "invalid credentials" in msg or "wrong password" in msg or "not found" in msg:
+            raise HTTPException(status_code=401, detail=_INVALID_CREDENTIALS)
         logger.error("Giriş hatası: %s", exc)
-        raise HTTPException(status_code=500, detail="Giriş sırasında bir hata oluştu.")
+        raise HTTPException(status_code=401, detail=_INVALID_CREDENTIALS)
 
 
 def _me(session_manager: Any, access_token: str) -> AuthResponse:
@@ -134,15 +137,30 @@ def _logout(session_manager: Any, access_token: str) -> dict[str, bool]:
     return {"success": True}
 
 
-def register_auth_routes(app: Any, session_manager: Any) -> None:
-    """Register all auth endpoints on the FastAPI app."""
+def register_auth_routes(app: Any, session_manager: Any, limiter: Any = None) -> None:
+    """Register all auth endpoints on the FastAPI app.
+
+    `limiter` is the same slowapi instance attached to ``app.state.limiter``.
+    Passing it in (instead of importing a module-level global) keeps a single
+    rate-limit backend and lets tests run without slowapi installed.
+    """
+
+    def _limit(spec: str):
+        """Apply a slowapi limit when a limiter is available."""
+
+        def decorator(fn):
+            return limiter.limit(spec)(fn) if limiter is not None else fn
+
+        return decorator
 
     @app.post("/api/auth/register", response_model=AuthResponse)
-    async def register(body: RegisterRequest):
+    @_limit("3/minute")
+    async def register(body: RegisterRequest, request: Request):
         return _register(session_manager, body.email.strip(), body.password)
 
     @app.post("/api/auth/login", response_model=AuthResponse)
-    async def login(body: LoginRequest):
+    @_limit("5/minute")
+    async def login(body: LoginRequest, request: Request):
         return _login(session_manager, body.identifier.strip(), body.password)
 
     @app.get("/api/auth/me", response_model=AuthResponse)
