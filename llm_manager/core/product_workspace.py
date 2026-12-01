@@ -340,9 +340,9 @@ def register_product_workspace_routes(app: Any, session_manager: Any, mem0_manag
         resolver = getattr(session_manager, "user_id_from_token", None)
         user_id = resolver(token) if callable(resolver) else None
         if not user_id:
-            if os.getenv("LUMINA_HYBRID_MODE", "false").lower() in {"1", "true", "yes"}:
-                raise HTTPException(status_code=401, detail="Projeler için giriş yapmanız gerekiyor")
-            return "default_user", None
+            # Workspace data is persistent and must never be written to a
+            # shared guest/default identity.
+            raise HTTPException(status_code=401, detail="Projeler için giriş yapmanız gerekiyor")
         return user_id, token
 
     @router.get("/api/projects")

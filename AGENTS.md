@@ -136,7 +136,7 @@ lumina/
 - Users can save code blocks, summaries, and documents as persistent **Artifacts** (`note`, `brief`, `checklist`, `table`, `research`, `decision`).
 
 ### 3.6. Standalone Autonomous Agent (Luminauto)
-- Luminauto has been extracted from Lumina into an independent, standalone project at `/home/efe/project/luminauto`.
+- Luminauto has been extracted from Lumina into an independent, standalone project at `../luminauto`.
 - It operates with its own SQLite persistence, Devin-style workspace file/bash tools, CLI (`cli.py`), FastAPI service (`server.py`), and zero-cost local/free-tier LLM router.
 - Lumina focuses purely on its privacy-first intelligent workstation, chat, AI council, workspace projects, and multimodal analysis.
 
@@ -180,7 +180,7 @@ PYTHONPATH=. .venv/bin/pytest tests_backend/test_pdf_processing.py -v
 PYTHONPATH=. .venv/bin/pytest tests_backend/test_agent_runtime.py -v
 
 # Lint with Ruff
-/home/efe/.local/bin/ruff check app.py llm_manager/ tests_backend/
+ruff check app.py llm_manager/ tests_backend/
 ```
 
 ### Frontend (Next.js)
@@ -230,7 +230,7 @@ LUMINA_CHAT_MODEL=ollama/llama3.2:3b .venv/bin/python tests_e2e/test_lumina_e2e.
    - For frontend changes: `npm run typecheck` and `npm run build` MUST complete without compilation errors.
 2. **Git Commit & Author Rules:**
    - Commit messages must follow Conventional Commits (e.g. `fix(pdf-upload): ...`, `feat(workspace): ...`).
-   - When pushing to GitHub, ensure `git config user.email` is set to the user's preferred email (`shenzy2023@gmail.com`).
+   - When pushing to GitHub, ensure `git config user.email` is set to the maintainer's preferred email.
 3. **Preserve Documentation Integrity:**
    - Never delete or overwrite comments, type annotations, or existing docstrings unless explicitly asked to refactor that section.
 4. **Serverless Awareness:**

@@ -82,13 +82,15 @@ def test_product_workspace_api_routes():
     register_product_workspace_routes(app, DummySessionManager(), None)
     client = TestClient(app)
 
-    # Calling list projects without auth token in hybrid=false returns default_user
+    # Persistent workspace data must never use a shared default identity.
     res = client.get("/api/projects")
-    assert res.status_code == 200
-    assert "projects" in res.json()
+    assert res.status_code == 401
 
-    # Calling settings route returns default settings
-    res_settings = client.get("/api/workspace/memory-settings")
+    # A verified token remains able to access the workspace.
+    res_settings = client.get(
+        "/api/workspace/memory-settings",
+        headers={"Authorization": "Bearer valid_token"},
+    )
     assert res_settings.status_code == 200
     assert "settings" in res_settings.json()
     assert res_settings.json()["settings"]["sync_mode"] == "cross_device"

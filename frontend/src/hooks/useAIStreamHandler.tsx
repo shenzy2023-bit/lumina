@@ -46,7 +46,9 @@ const useAIChatStreamHandler = () => {
       if (abortRef.current) {
         abortRef.current.abort()
       }
-      abortRef.current = new AbortController()
+      const controller = new AbortController()
+      abortRef.current = controller
+      const isCurrentRequest = () => abortRef.current === controller
 
       const messageContent = input instanceof FormData ? (input.get('message') as string) : input
       const attachedImagesStore = useStore.getState().attachedImages
@@ -172,6 +174,8 @@ const useAIChatStreamHandler = () => {
             })
           ])
 
+          if (!isCurrentRequest()) return
+
           let finalSessionId = sessionId
           if (res1.status === 'fulfilled' && res1.value.session_id) finalSessionId = res1.value.session_id
           else if (res2.status === 'fulfilled' && res2.value.session_id) finalSessionId = res2.value.session_id
@@ -203,7 +207,7 @@ const useAIChatStreamHandler = () => {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', ...authHeaders },
           body: JSON.stringify(requestData),
-          signal: abortRef.current.signal
+          signal: controller.signal
         })
 
         if (!response.ok) {
@@ -253,13 +257,9 @@ const useAIChatStreamHandler = () => {
           }
         }
 
-        while (true) {
-          const { done, value } = await reader.read()
-          if (done) break
-
-          buffer += decoder.decode(value, { stream: true })
+        const processSseLines = () => {
           const lines = buffer.split('\n')
-          buffer = lines.pop() || ''  // Keep incomplete last line
+          buffer = lines.pop() || ''
 
           for (const line of lines) {
             if (!line.startsWith('data: ')) continue
@@ -327,8 +327,6 @@ const useAIChatStreamHandler = () => {
                     return newMessages
                   })
                 }
-                // Clear the streaming flag so the "Lumina düşünüyor" loader
-                // disappears once the stream is complete.
                 setMessages((prevMessages) => {
                   const newMessages = [...prevMessages]
                   const lastMessage = newMessages[newMessages.length - 1]
@@ -344,10 +342,28 @@ const useAIChatStreamHandler = () => {
             }
           }
         }
+
+        while (true) {
+          const { done, value } = await reader.read()
+          if (done) {
+            buffer += decoder.decode()
+            break
+          }
+
+          buffer += decoder.decode(value, { stream: true })
+          processSseLines()
+        }
+        // SSE payloads normally end with a newline, but process a final
+        // unterminated data line as well.
+        if (buffer) {
+          buffer += '\n'
+          processSseLines()
+        }
         flushBuffer()
 
       } catch (error) {
         if ((error as Error).name === 'AbortError') return  // User cancelled
+        if (!isCurrentRequest()) return
 
         setStreamingErrorMessage((error instanceof Error ? error.message : String(error)))
         setMessages((prevMessages) => {
@@ -362,8 +378,11 @@ const useAIChatStreamHandler = () => {
           return newMessages
         })
       } finally {
-        focusChatInput()
-        setIsStreaming(false)
+        if (isCurrentRequest()) {
+          abortRef.current = null
+          focusChatInput()
+          setIsStreaming(false)
+        }
       }
     },
     [

@@ -1,7 +1,4 @@
 import pytest
-import time
-import json
-import base64
 import inspect
 from llm_manager.core.session_manager import SessionManager
 from llm_manager.core.web_research import classify_query
@@ -10,23 +7,18 @@ from llm_manager.engines.groq_engine import GroqEngine
 from llm_manager.engines.gemini_engine import GeminiEngine
 
 
-def test_session_manager_local_jwt_decode():
+def test_session_manager_verifies_token_with_supabase():
     sm = SessionManager(supabase_url="https://dummy.supabase.co", supabase_key="dummy-key")
-    
-    # Create valid dummy JWT payload
-    test_user_id = "test-uuid-12345-67890"
-    payload = {"sub": test_user_id, "exp": int(time.time()) + 3600}
-    payload_b64 = base64.urlsafe_b64encode(json.dumps(payload).encode()).decode().rstrip("=")
-    dummy_jwt = f"header.{payload_b64}.signature"
+    class Auth:
+        @staticmethod
+        def get_user(token):
+            if token == "valid-token":
+                return type("Response", (), {"user": type("User", (), {"id": "verified-user"})()})()
+            raise ValueError("invalid token")
 
-    extracted_id = sm.user_id_from_token(dummy_jwt)
-    assert extracted_id == test_user_id
-
-    # Expired token should return None
-    expired_payload = {"sub": test_user_id, "exp": int(time.time()) - 100}
-    expired_b64 = base64.urlsafe_b64encode(json.dumps(expired_payload).encode()).decode().rstrip("=")
-    expired_jwt = f"header.{expired_b64}.signature"
-    assert sm.user_id_from_token(expired_jwt) is None
+    sm.client = type("Client", (), {"auth": Auth()})()
+    assert sm.user_id_from_token("valid-token") == "verified-user"
+    assert sm.user_id_from_token("forged-token") is None
 
 
 def test_web_research_no_unwanted_search():
@@ -75,4 +67,3 @@ def test_prompt_enhance_endpoint():
     data = res.json()
     assert "enhanced_prompt" in data
     assert len(data["enhanced_prompt"]) > len("bana bir login formu yaz")
-

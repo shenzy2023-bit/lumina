@@ -1,6 +1,5 @@
 # =============================================
 # Lumina Local AI Assistant — .gitignore (Root)
-# =============================================
 
 # --- Python ---
 __pycache__/
@@ -35,6 +34,9 @@ logs/
 # --- Sessions / Database ---
 sessions.json
 public_links.json
+personas.json
+skills_db.json
+llm_manager/core/personas.json
 sessions.db
 *.db
 *.db-shm
